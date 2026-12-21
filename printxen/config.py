@@ -14,11 +14,18 @@ from .i18n import normalize_language
 APP_DIR_NAME = "PrintXen"
 CONFIG_FILENAME = "settings.json"
 DEFAULT_MODEL_KEY = "gt01"
+THEME_VALUES = ("dark", "light")
+
+
+def normalize_theme(value: object) -> str:
+    text = str(value or "").strip().lower()
+    return text if text in THEME_VALUES else "dark"
 
 
 @dataclass
 class AppConfig:
     language: str = "ru"
+    theme: str = "dark"
     model_key: str = DEFAULT_MODEL_KEY
     paper_preset_key: str | None = None
     image_mode: str = "atkinson"
@@ -41,6 +48,7 @@ class AppConfig:
     def normalized(self) -> AppConfig:
         return AppConfig(
             language=normalize_language(self.language),
+            theme=normalize_theme(self.theme),
             model_key=str(self.model_key or DEFAULT_MODEL_KEY),
             paper_preset_key=(
                 None if self.paper_preset_key in (None, "") else str(self.paper_preset_key)
@@ -79,6 +87,9 @@ def _clamp_int(value: Any, minimum: int, maximum: int, default: int) -> int:
 
 
 def default_config_path() -> Path:
+    override = os.environ.get("PRINTXEN_CONFIG_DIR")
+    if override:
+        return Path(override) / CONFIG_FILENAME
     return user_config_path(APP_DIR_NAME, appauthor=False) / CONFIG_FILENAME
 
 

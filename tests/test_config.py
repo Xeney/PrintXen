@@ -2,8 +2,10 @@ from printxen.config import AppConfig, load_config, save_config
 
 
 def test_defaults_and_normalization():
+    assert AppConfig().theme == "dark"
     config = AppConfig(
         language="EN-us",
+        theme="LIGHT",
         blackening=99,
         feed_padding=-5,
         brightness=-999,
@@ -14,8 +16,10 @@ def test_defaults_and_normalization():
         paper_preset_key="",
     ).normalized()
     assert config.language == "en"
+    assert config.theme == "light"
     assert config.blackening == 5
     assert config.feed_padding == 0
+    assert AppConfig(theme="weird").normalized().theme == "dark"
     assert config.brightness == -50
     assert config.contrast == 50
     assert config.sharpness == 100
@@ -28,6 +32,7 @@ def test_save_load_roundtrip(tmp_path):
     path = tmp_path / "settings.json"
     config = AppConfig(
         language="en",
+        theme="light",
         model_key="phomemo_m02",
         image_mode="bayer_8",
         blackening=4,
@@ -40,6 +45,7 @@ def test_save_load_roundtrip(tmp_path):
     save_config(config, path)
     loaded = load_config(path)
     assert loaded.language == "en"
+    assert loaded.theme == "light"
     assert loaded.model_key == "phomemo_m02"
     assert loaded.image_mode == "bayer_8"
     assert loaded.blackening == 4

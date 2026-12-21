@@ -36,6 +36,7 @@ from ..services.preview import (
     render_preview,
 )
 from ..services.printer import PrinterService
+from . import style as ui_style
 from .widgets import (
     Card,
     ElidedLabel,
@@ -149,7 +150,7 @@ class PrintPage(QWidget):
         footer_layout.setSpacing(8)
         self.page_prev_button = QPushButton()
         self.page_prev_button.setObjectName("GhostButton")
-        self.page_prev_button.setIcon(svg_icon("chevron_left", "#9CA8C8", 17))
+        self.page_prev_button.setIcon(svg_icon("chevron_left", ui_style.current_palette().ghost_text, 17))
         self.page_prev_button.setFixedSize(30, 30)
         self.page_prev_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.page_prev_button.clicked.connect(lambda: self._change_preview_page(-1))
@@ -159,7 +160,7 @@ class PrintPage(QWidget):
         footer_layout.addWidget(self.page_label)
         self.page_next_button = QPushButton()
         self.page_next_button.setObjectName("GhostButton")
-        self.page_next_button.setIcon(svg_icon("chevron_right", "#9CA8C8", 17))
+        self.page_next_button.setIcon(svg_icon("chevron_right", ui_style.current_palette().ghost_text, 17))
         self.page_next_button.setFixedSize(30, 30)
         self.page_next_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.page_next_button.clicked.connect(lambda: self._change_preview_page(1))
@@ -230,9 +231,9 @@ class PrintPage(QWidget):
         header = QHBoxLayout()
         header.setContentsMargins(0, 0, 0, 0)
         header.setSpacing(9)
-        icon_label = QLabel()
-        icon_label.setPixmap(svg_icon("printer", "#A99BFF", 18).pixmap(18, 18))
-        header.addWidget(icon_label)
+        self.printer_icon = QLabel()
+        self.printer_icon.setPixmap(svg_icon("printer", ui_style.current_palette().icon_color, 18).pixmap(18, 18))
+        header.addWidget(self.printer_icon)
         self.printer_title = QLabel("")
         self.printer_title.setObjectName("SectionTitle")
         header.addWidget(self.printer_title)
@@ -288,13 +289,13 @@ class PrintPage(QWidget):
         self.feed_button = QPushButton("")
         self.feed_button.setObjectName("SecondaryButton")
         self.feed_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.feed_button.setIcon(svg_icon("arrow_down", "#C9D3EE", 15))
+        self.feed_button.setIcon(svg_icon("arrow_down", ui_style.current_palette().secondary_text, 15))
         self.feed_button.clicked.connect(self.service.feed)
         buttons.addWidget(self.feed_button)
         self.retract_button = QPushButton("")
         self.retract_button.setObjectName("SecondaryButton")
         self.retract_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.retract_button.setIcon(svg_icon("arrow_up", "#C9D3EE", 15))
+        self.retract_button.setIcon(svg_icon("arrow_up", ui_style.current_palette().secondary_text, 15))
         self.retract_button.clicked.connect(self.service.retract)
         buttons.addWidget(self.retract_button)
         buttons.addStretch(1)
@@ -313,9 +314,9 @@ class PrintPage(QWidget):
         header = QHBoxLayout()
         header.setContentsMargins(0, 0, 0, 0)
         header.setSpacing(9)
-        icon_label = QLabel()
-        icon_label.setPixmap(svg_icon("sun", "#A99BFF", 18).pixmap(18, 18))
-        header.addWidget(icon_label)
+        self.adjust_icon = QLabel()
+        self.adjust_icon.setPixmap(svg_icon("sun", ui_style.current_palette().icon_color, 18).pixmap(18, 18))
+        header.addWidget(self.adjust_icon)
         self.adjust_title = QLabel("")
         self.adjust_title.setObjectName("SectionTitle")
         header.addWidget(self.adjust_title)
@@ -371,9 +372,9 @@ class PrintPage(QWidget):
         header = QHBoxLayout()
         header.setContentsMargins(0, 0, 0, 0)
         header.setSpacing(9)
-        icon_label = QLabel()
-        icon_label.setPixmap(svg_icon("sliders", "#A99BFF", 18).pixmap(18, 18))
-        header.addWidget(icon_label)
+        self.settings_icon = QLabel()
+        self.settings_icon.setPixmap(svg_icon("sliders", ui_style.current_palette().icon_color, 18).pixmap(18, 18))
+        header.addWidget(self.settings_icon)
         self.settings_title = QLabel("")
         self.settings_title.setObjectName("SectionTitle")
         header.addWidget(self.settings_title)
@@ -564,6 +565,18 @@ class PrintPage(QWidget):
 
         self._retranslate_mode_combo()
         self._refresh_dynamic_texts()
+
+    def on_theme_changed(self) -> None:
+        palette = ui_style.current_palette()
+        icon_color = palette.icon_color
+        self.printer_icon.setPixmap(svg_icon("printer", icon_color, 18).pixmap(18, 18))
+        self.adjust_icon.setPixmap(svg_icon("sun", icon_color, 18).pixmap(18, 18))
+        self.settings_icon.setPixmap(svg_icon("sliders", icon_color, 18).pixmap(18, 18))
+        self.page_prev_button.setIcon(svg_icon("chevron_left", palette.ghost_text, 17))
+        self.page_next_button.setIcon(svg_icon("chevron_right", palette.ghost_text, 17))
+        self.feed_button.setIcon(svg_icon("arrow_down", palette.secondary_text, 15))
+        self.retract_button.setIcon(svg_icon("arrow_up", palette.secondary_text, 15))
+        self.print_button.setIcon(svg_icon("print", palette.primary_text, 18))
 
     def _retranslate_mode_combo(self) -> None:
         if self._mode_value_by_index:
@@ -1192,7 +1205,7 @@ class PrintPage(QWidget):
             self._update_pill_and_connected_text()
             return
         self.print_button.setText(tr(self.lang, "print.button"))
-        self.print_button.setIcon(svg_icon("print", "#0A0F1E", 18))
+        self.print_button.setIcon(svg_icon("print", ui_style.current_palette().primary_text, 18))
         self.print_button.setIconSize(QSize(18, 18))
         can_print = bool(
             self._connected_device is not None

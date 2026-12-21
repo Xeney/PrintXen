@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 
 from .. import __version__
 from ..i18n import tr
+from . import style as ui_style
 from .style import ASSETS_DIR
 from .widgets import Card, svg_icon
 
@@ -24,6 +25,7 @@ class AboutPage(QWidget):
         super().__init__(parent)
         self.lang = language
         self._feature_labels: list[tuple[QLabel, QLabel, str, str]] = []
+        self._badges: list[tuple[QLabel, str]] = []
         self._build_ui()
         self.retranslate(language)
 
@@ -105,10 +107,6 @@ class AboutPage(QWidget):
             badge = QLabel()
             badge.setFixedSize(34, 34)
             badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            badge.setPixmap(svg_icon(icon_name, "#B8ADFF", 18).pixmap(18, 18))
-            badge.setStyleSheet(
-                "background-color: rgba(124, 92, 255, 0.14); border: 1px solid rgba(124, 92, 255, 0.3); border-radius: 10px;"
-            )
             title = QLabel("")
             title.setObjectName("SectionTitle")
             header.addWidget(badge)
@@ -120,6 +118,8 @@ class AboutPage(QWidget):
             card.body.addWidget(text)
             grid.addWidget(card, index // 3, index % 3)
             self._feature_labels.append((title, text, title_key, text_key))
+            self._badges.append((badge, icon_name))
+            self._style_badge(badge, icon_name)
         for column in range(3):
             grid.setColumnStretch(column, 1)
         layout.addLayout(grid)
@@ -138,6 +138,19 @@ class AboutPage(QWidget):
         self.credits_card.body.addWidget(self.made_label)
         layout.addWidget(self.credits_card)
         layout.addStretch(1)
+
+    @staticmethod
+    def _style_badge(badge: QLabel, icon_name: str) -> None:
+        palette = ui_style.current_palette()
+        badge.setPixmap(svg_icon(icon_name, palette.check_icon, 18).pixmap(18, 18))
+        badge.setStyleSheet(
+            f"background-color: {palette.icon_badge_bg}; "
+            f"border: 1px solid {palette.icon_badge_border}; border-radius: 10px;"
+        )
+
+    def on_theme_changed(self) -> None:
+        for badge, icon_name in self._badges:
+            self._style_badge(badge, icon_name)
 
     def retranslate(self, language: str) -> None:
         self.lang = language

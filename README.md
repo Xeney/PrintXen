@@ -21,6 +21,7 @@ PrintXen — красивое настольное приложение для W
 
 - **Живой предпросмотр**: имитация термопечати с выбранным алгоритмом дизеринга, бумагой и поворотом; переключатель «Термопечать / Оригинал».
 - **Русский и английский интерфейс**: переключение на лету, выбор языка сохраняется.
+- **Светлая и тёмная темы**: переключение кнопкой в правом верхнем углу, выбор темы сохраняется.
 - **Коррекция фото**: яркость, контраст, резкость, инверсия и автоконтраст — с мгновенным обновлением предпросмотра.
 - **Детальные параметры печати**: бумага (пресеты модели), алгоритм (Atkinson, Floyd–Steinberg, Bayer 4×4/8×8, порог, grayscale), плотность 1–5, подача после печати, поворот на 90°, обрезка полей, страницы PDF и отступ между ними, колонки и перенос строк для текста.
 - **Поддержка 144 моделей** термопринтеров: автоматическое определение при сканировании Bluetooth и ручной выбор модели для предпросмотра или неизвестных устройств.
@@ -28,9 +29,13 @@ PrintXen — красивое настольное приложение для W
 - **Форматы**: PNG, JPG/JPEG, WEBP, BMP, GIF, PDF, TXT. Перетаскивание файла прямо в окно.
 - **Без телеметрии**: приложение работает локально; настройки хранятся в `%LOCALAPPDATA%\PrintXen\settings.json`.
 
-| Печать (EN) | Принтер |
+| Светлая тема | Печать (EN) |
 | --- | --- |
-| ![PrintXen English](docs/screenshots/preview_en.jpg) | ![PrintXen Devices](docs/screenshots/devices_ru.jpg) |
+| ![PrintXen Light](docs/screenshots/preview_light.jpg) | ![PrintXen English](docs/screenshots/preview_en_light.jpg) |
+
+| Тёмная тема | Принтер |
+| --- | --- |
+| ![PrintXen Dark](docs/screenshots/preview_ru.jpg) | ![PrintXen Devices](docs/screenshots/devices_ru.jpg) |
 
 ## Скачать / Download
 
@@ -61,7 +66,9 @@ python -m pip install "pyinstaller>=6,<7"
 powershell -ExecutionPolicy Bypass -File tools\build_windows.ps1
 ```
 
-Готовый файл появится в `dist\PrintXen.exe`. Тот же процесс выполняет GitHub Actions (`.github/workflows/build.yml`) при каждом push и публикует exe в Releases при push тега `v*`.
+Готовый файл появится в `dist\PrintXen.exe`. Скрипт сборки сам добавляет необходимые DLL (`libffi-8.dll`, библиотеки Qt/PySide6) и запускает smoke-тест готового exe. Тот же процесс выполняет GitHub Actions (`.github/workflows/build.yml`) при каждом push и публикует exe в Releases при push тега `v*`.
+
+> Если ранее собранный exe выдавал ошибку `DLL load failed while importing _ctypes`, скачайте свежий файл из [Releases](https://github.com/Xeney/PrintXen/releases) — в версии 1.1.0 сборка исправлена.
 
 ## Как пользоваться
 
@@ -75,9 +82,9 @@ powershell -ExecutionPolicy Bypass -File tools\build_windows.ps1
 
 ### Скриншоты
 
-| Пустое состояние | О программе |
+| Пустое состояние (светлая тема) | О программе |
 | --- | --- |
-| ![PrintXen empty state](docs/screenshots/empty_ru.jpg) | ![PrintXen about](docs/screenshots/about_ru.jpg) |
+| ![PrintXen light empty state](docs/screenshots/empty_light.jpg) | ![PrintXen about](docs/screenshots/about_ru.jpg) |
 
 ## Архитектура
 

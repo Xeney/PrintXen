@@ -48,6 +48,17 @@ def test_main_window_loads_file_and_switches_language(tmp_path, monkeypatch):
         app.processEvents()
         assert window.page_title.text() == "Печать"
         assert window.print_page.print_button.text() == "Напечатать"
+
+        window.set_theme("light")
+        app.processEvents()
+        assert window.config.theme == "light"
+        assert window.theme_button.text() == "Тёмная тема"
+        assert "#F3F5FB" in app.styleSheet()
+        window.toggle_theme()
+        app.processEvents()
+        assert window.config.theme == "dark"
+        assert window.theme_button.text() == "Светлая тема"
+        assert "#0A0F1E" in app.styleSheet()
     finally:
         window.close()
         app.processEvents()

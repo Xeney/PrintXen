@@ -21,6 +21,7 @@ from timiniprint.devices import PrinterCatalog, PrinterDevice, ResolvedBluetooth
 from ..config import AppConfig
 from ..i18n import tr
 from ..services.printer import PrinterService, ScanOutcome
+from . import style as ui_style
 from .widgets import Card, StatusPill, repolish, svg_icon
 
 
@@ -38,6 +39,7 @@ class DeviceRow(QFrame):
         super().__init__(parent)
         self.setObjectName("DeviceRow")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._selected = selected
         self.setProperty("selected", "true" if selected else "false")
         layout = QHBoxLayout(self)
         layout.setContentsMargins(14, 12, 14, 12)
@@ -65,20 +67,28 @@ class DeviceRow(QFrame):
         layout.addWidget(self.check_label, 0, Qt.AlignmentFlag.AlignVCenter)
 
     def _update_check(self, selected: bool) -> None:
+        self._selected = selected
+        palette = ui_style.current_palette()
         if selected:
-            self.check_label.setPixmap(svg_icon("check", "#B8ADFF", 17).pixmap(17, 17))
+            self.check_label.setPixmap(svg_icon("check", palette.check_icon, 17).pixmap(17, 17))
             self.check_label.setStyleSheet(
-                "background-color: rgba(124, 92, 255, 0.18); border: 1px solid #7C5CFF; border-radius: 11px;"
+                f"background-color: {palette.check_bg}; border: 1px solid {palette.check_border}; border-radius: 11px;"
             )
         else:
-            self.check_label.setPixmap(svg_icon("check", "#3F4D70", 17).pixmap(17, 17))
+            self.check_label.setPixmap(
+                svg_icon("check", palette.check_unselected_icon, 17).pixmap(17, 17)
+            )
             self.check_label.setStyleSheet(
-                "background-color: transparent; border: 1px solid #2A3658; border-radius: 11px;"
+                f"background-color: transparent; border: 1px solid {palette.check_unselected_border}; border-radius: 11px;"
             )
 
     def set_selected(self, selected: bool) -> None:
         self.setProperty("selected", "true" if selected else "false")
         self._update_check(selected)
+        repolish(self)
+
+    def on_theme_changed(self) -> None:
+        self._update_check(self._selected)
         repolish(self)
 
     def mousePressEvent(self, event) -> None:
@@ -150,9 +160,9 @@ class DevicesPage(QWidget):
         title_row = QHBoxLayout()
         title_row.setContentsMargins(0, 0, 0, 0)
         title_row.setSpacing(8)
-        icon_label = QLabel()
-        icon_label.setPixmap(svg_icon("bluetooth", "#A99BFF", 18).pixmap(18, 18))
-        title_row.addWidget(icon_label)
+        self.scan_icon = QLabel()
+        self.scan_icon.setPixmap(svg_icon("bluetooth", ui_style.current_palette().icon_color, 18).pixmap(18, 18))
+        title_row.addWidget(self.scan_icon)
         self.scan_title = QLabel("")
         self.scan_title.setObjectName("SectionTitle")
         title_row.addWidget(self.scan_title)
@@ -200,14 +210,15 @@ class DevicesPage(QWidget):
         empty_layout.setContentsMargins(20, 24, 20, 24)
         empty_layout.setSpacing(8)
         empty_layout.addStretch(1)
-        empty_icon = QLabel()
-        empty_icon.setFixedSize(64, 64)
-        empty_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        empty_icon.setPixmap(svg_icon("bluetooth", "#B8ADFF", 28).pixmap(28, 28))
-        empty_icon.setStyleSheet(
-            "background-color: rgba(124, 92, 255, 0.13); border: 1px solid rgba(124, 92, 255, 0.28); border-radius: 32px;"
+        self.empty_icon = QLabel()
+        self.empty_icon.setFixedSize(64, 64)
+        self.empty_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        palette = ui_style.current_palette()
+        self.empty_icon.setPixmap(svg_icon("bluetooth", palette.check_icon, 28).pixmap(28, 28))
+        self.empty_icon.setStyleSheet(
+            f"background-color: {palette.icon_badge_bg}; border: 1px solid {palette.icon_badge_border}; border-radius: 32px;"
         )
-        empty_layout.addWidget(empty_icon, 0, Qt.AlignmentFlag.AlignHCenter)
+        empty_layout.addWidget(self.empty_icon, 0, Qt.AlignmentFlag.AlignHCenter)
         self.empty_title = QLabel("")
         self.empty_title.setObjectName("EmptyTitle")
         self.empty_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -312,9 +323,9 @@ class DevicesPage(QWidget):
         model_header = QHBoxLayout()
         model_header.setContentsMargins(0, 0, 0, 0)
         model_header.setSpacing(8)
-        model_icon = QLabel()
-        model_icon.setPixmap(svg_icon("printer", "#A99BFF", 18).pixmap(18, 18))
-        model_header.addWidget(model_icon)
+        self.model_icon = QLabel()
+        self.model_icon.setPixmap(svg_icon("printer", ui_style.current_palette().icon_color, 18).pixmap(18, 18))
+        model_header.addWidget(self.model_icon)
         self.model_title = QLabel("")
         self.model_title.setObjectName("SectionTitle")
         model_header.addWidget(self.model_title)
@@ -345,9 +356,9 @@ class DevicesPage(QWidget):
         tips_header = QHBoxLayout()
         tips_header.setContentsMargins(0, 0, 0, 0)
         tips_header.setSpacing(8)
-        tips_icon = QLabel()
-        tips_icon.setPixmap(svg_icon("sparkles", "#A99BFF", 17).pixmap(17, 17))
-        tips_header.addWidget(tips_icon)
+        self.tips_icon = QLabel()
+        self.tips_icon.setPixmap(svg_icon("sparkles", ui_style.current_palette().icon_color, 17).pixmap(17, 17))
+        tips_header.addWidget(self.tips_icon)
         self.tips_title = QLabel("")
         self.tips_title.setObjectName("SectionTitle")
         tips_header.addWidget(self.tips_title)
@@ -406,6 +417,19 @@ class DevicesPage(QWidget):
         self._update_connected_card()
         self._update_status_text()
         self._rebuild_rows()
+        self._update_controls()
+
+    def on_theme_changed(self) -> None:
+        palette = ui_style.current_palette()
+        self.scan_icon.setPixmap(svg_icon("bluetooth", palette.icon_color, 18).pixmap(18, 18))
+        self.model_icon.setPixmap(svg_icon("printer", palette.icon_color, 18).pixmap(18, 18))
+        self.tips_icon.setPixmap(svg_icon("sparkles", palette.icon_color, 17).pixmap(17, 17))
+        self.empty_icon.setPixmap(svg_icon("bluetooth", palette.check_icon, 28).pixmap(28, 28))
+        self.empty_icon.setStyleSheet(
+            f"background-color: {palette.icon_badge_bg}; border: 1px solid {palette.icon_badge_border}; border-radius: 32px;"
+        )
+        for row in self._row_widgets:
+            row.on_theme_changed()
         self._update_controls()
 
     # ==================================================================
@@ -659,14 +683,15 @@ class DevicesPage(QWidget):
         connected = self._connected_device is not None
         connecting = self._connecting_name is not None
         self.selection_label.setText(self._selection_text())
+        palette = ui_style.current_palette()
         can_scan = not (self._scan_busy or connected or connecting or self._disconnecting)
         self.scan_button.setEnabled(can_scan)
         if self._scan_busy:
             self.scan_button.setText(tr(self.lang, "devices.scan.scanning"))
-            self.scan_button.setIcon(svg_icon("refresh", "#0A0F1E", 16))
+            self.scan_button.setIcon(svg_icon("refresh", palette.primary_text, 16))
         else:
             self.scan_button.setText(tr(self.lang, "devices.scan.button"))
-            self.scan_button.setIcon(svg_icon("bluetooth", "#0A0F1E", 16))
+            self.scan_button.setIcon(svg_icon("bluetooth", palette.primary_text, 16))
         self.scan_button.setIconSize(QSize(16, 16))
         selected_device = self._selected_device_to_connect() if not connected and not connecting else None
         can_connect = bool(selected_device is not None and not self._scan_busy and not connecting and not self._disconnecting and not connected)
@@ -675,7 +700,7 @@ class DevicesPage(QWidget):
             self.connect_button.setText(tr(self.lang, "devices.connecting"))
         else:
             self.connect_button.setText(tr(self.lang, "devices.connect"))
-        self.connect_button.setIcon(svg_icon("bluetooth", "#0A0F1E", 16))
+        self.connect_button.setIcon(svg_icon("bluetooth", palette.primary_text, 16))
         self.connect_button.setIconSize(QSize(16, 16))
         self._update_empty_visibility()
         self._update_connected_card()

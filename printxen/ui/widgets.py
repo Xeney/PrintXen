@@ -41,14 +41,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .style import (
-    ACCENT,
-    ACCENT_2,
-    ASSETS_DIR,
-    DANGER,
-    SUCCESS,
-    WARNING,
-)
+from . import style as ui_style
+
+ASSETS_DIR = ui_style.ASSETS_DIR
 
 _ICON_PATHS: dict[str, str] = {
     "print": (
@@ -101,6 +96,7 @@ _ICON_PATHS: dict[str, str] = {
         '<path d="m4.9 4.9 1.4 1.4"/><path d="m17.7 17.7 1.4 1.4"/>'
         '<path d="M2 12h2"/><path d="M20 12h2"/><path d="m4.9 19.1 1.4-1.4"/><path d="m17.7 6.3 1.4-1.4"/>'
     ),
+    "moon": '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
 }
 
 _icon_cache: dict[tuple[str, str, int], QIcon] = {}
@@ -178,25 +174,27 @@ class ToggleSwitch(QAbstractButton):
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        palette = ui_style.current_palette()
         rect = QRectF(1, 3, self.width() - 2, self.height() - 6)
         radius = rect.height() / 2
         disabled = not self.isEnabled()
         t = self._offset
-        off_color = QColor("#263251")
-        on_color = QColor(ACCENT)
+        off_color = QColor(palette.toggle_off)
+        on_color = QColor(palette.accent)
         r = int(off_color.red() + (on_color.red() - off_color.red()) * t)
         g = int(off_color.green() + (on_color.green() - off_color.green()) * t)
         b = int(off_color.blue() + (on_color.blue() - off_color.blue()) * t)
         track = QColor(r, g, b)
         if disabled:
-            track.setAlpha(100)
+            track.setAlpha(110)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(track)
         painter.drawRoundedRect(rect, radius, radius)
         knob = rect.height() - 6
         x = rect.left() + 3 + t * (rect.width() - knob - 6)
         knob_rect = QRectF(x, rect.top() + 3, knob, knob)
-        painter.setBrush(QColor("#F7F9FF") if not disabled else QColor("#AEB8D4"))
+        knob_color = palette.toggle_knob if not disabled else palette.toggle_disabled_knob
+        painter.setBrush(QColor(knob_color))
         painter.drawEllipse(knob_rect)
         painter.end()
 
@@ -339,27 +337,38 @@ class StatusPill(QFrame):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("StatusPill")
+        self._state = "offline"
         layout = QHBoxLayout(self)
         layout.setContentsMargins(11, 5, 12, 5)
         layout.setSpacing(7)
         self.dot = QLabel("●")
-        self.dot.setStyleSheet("color: #7D8AAE; font-size: 10px; background: transparent;")
         self.text_label = QLabel("")
         self.text_label.setObjectName("StatusText")
         layout.addWidget(self.dot)
         layout.addWidget(self.text_label)
         self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        self._apply_dot_color()
+
+    def _apply_dot_color(self) -> None:
+        palette = ui_style.current_palette()
+        colors = {
+            "connected": palette.status_dot_connected,
+            "busy": palette.status_dot_busy,
+            "error": palette.status_dot_error,
+            "offline": palette.status_dot_offline,
+        }
+        color = colors.get(self._state, palette.status_dot_offline)
+        self.dot.setStyleSheet(f"color: {color}; font-size: 10px; background: transparent;")
 
     def set_state(self, text: str, state: str = "offline") -> None:
         self.text_label.setText(text)
-        colors = {
-            "connected": SUCCESS,
-            "busy": WARNING,
-            "error": DANGER,
-            "offline": "#7D8AAE",
-        }
-        self.dot.setStyleSheet(f"color: {colors.get(state, '#7D8AAE')}; font-size: 10px; background: transparent;")
+        self._state = state
+        self._apply_dot_color()
         self.setProperty("state", state)
+        repolish(self)
+
+    def on_theme_changed(self) -> None:
+        self._apply_dot_color()
         repolish(self)
 
 
@@ -369,11 +378,11 @@ class Toast(QFrame):
         self.setObjectName("Toast")
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.setVisible(False)
+        self._kind = "info"
         layout = QHBoxLayout(self)
         layout.setContentsMargins(14, 10, 16, 10)
         layout.setSpacing(10)
         self.dot = QLabel("●")
-        self.dot.setStyleSheet(f"color: {ACCENT_2}; font-size: 11px; background: transparent;")
         self.label = QLabel("")
         layout.addWidget(self.dot)
         layout.addWidget(self.label)
@@ -386,11 +395,25 @@ class Toast(QFrame):
         self._anim = QPropertyAnimation(self._effect, b"opacity", self)
         self._anim.setDuration(180)
         self._anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._apply_dot_color()
+
+    def _apply_dot_color(self) -> None:
+        palette = ui_style.current_palette()
+        color = {
+            "success": palette.success,
+            "error": palette.danger,
+            "info": palette.accent_2,
+        }.get(self._kind, palette.accent_2)
+        self.dot.setStyleSheet(f"color: {color}; font-size: 11px; background: transparent;")
+
+    def on_theme_changed(self) -> None:
+        self._apply_dot_color()
+        repolish(self)
 
     def show_message(self, text: str, kind: str = "info", duration_ms: int = 3000) -> None:
         self.label.setText(text)
-        color = {"success": SUCCESS, "error": DANGER, "info": ACCENT_2}.get(kind, ACCENT_2)
-        self.dot.setStyleSheet(f"color: {color}; font-size: 11px; background: transparent;")
+        self._kind = kind
+        self._apply_dot_color()
         self.setProperty("kind", kind)
         repolish(self)
         self.adjustSize()
@@ -514,8 +537,11 @@ class PreviewSurface(QWidget):
         self._full_layout.addWidget(self._empty_container)
 
     def _load_illustration(self) -> None:
-        path = ASSETS_DIR / "empty_state.png"
+        filename = "empty_state_light.png" if ui_style.current_theme_name() == "light" else "empty_state.png"
+        path = ASSETS_DIR / filename
         pixmap = QPixmap(str(path))
+        if pixmap.isNull():
+            pixmap = QPixmap(str(ASSETS_DIR / "empty_state.png"))
         if not pixmap.isNull():
             scaled = pixmap.scaled(
                 270,
@@ -525,8 +551,18 @@ class PreviewSurface(QWidget):
             )
             self._illustration.setPixmap(scaled)
             self._illustration.setFixedSize(scaled.size())
+            if self._state == "empty":
+                self._illustration.show()
         else:
             self._illustration.hide()
+
+    def _primary_icon_color(self) -> str:
+        return ui_style.current_palette().primary_text
+
+    def on_theme_changed(self) -> None:
+        self._load_illustration()
+        color = self._primary_icon_color()
+        self._choose_button.setIcon(svg_icon("upload", color, 17))
 
     # ---- public state ----------------------------------------------------
     def _update_empty_wrapping(self) -> None:
@@ -542,7 +578,7 @@ class PreviewSurface(QWidget):
         self._empty_title.setText(title)
         self._empty_text.setText(text)
         self._choose_button.setText(button)
-        self._choose_button.setIcon(svg_icon("upload", "#0A0F1E", 17))
+        self._choose_button.setIcon(svg_icon("upload", self._primary_icon_color(), 17))
         self._formats_label.setText(formats)
         self._update_empty_wrapping()
         if self._state == "empty":
@@ -571,7 +607,7 @@ class PreviewSurface(QWidget):
         self._empty_text.setText(detail)
         self._update_empty_wrapping()
         self._choose_button.setText(button_text)
-        self._choose_button.setIcon(svg_icon("upload", "#0A0F1E", 17))
+        self._choose_button.setIcon(svg_icon("upload", self._primary_icon_color(), 17))
         self._illustration.hide()
         self._formats_label.hide()
         self._empty_container.show()
@@ -613,17 +649,18 @@ class PreviewSurface(QWidget):
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        palette = ui_style.current_palette()
         w, h = self.width(), self.height()
         # Soft dotted background texture.
-        painter.setPen(QPen(QColor(126, 142, 190, 22), 1.2))
+        painter.setPen(QPen(QColor(*palette.dot_texture), 1.2))
         spacing = 26
         for y in range(18, h, spacing):
             for x in range(18 + ((y // spacing) % 2) * 13, w, spacing):
                 painter.drawPoint(x, y)
         # Ambient glow.
         glow = QRadialGradient(QPointF(w * 0.5, h * 0.45), max(w, h) * 0.55)
-        glow.setColorAt(0.0, QColor(124, 92, 255, 34))
-        glow.setColorAt(0.55, QColor(59, 200, 255, 12))
+        glow.setColorAt(0.0, QColor(*palette.preview_glow_1))
+        glow.setColorAt(0.55, QColor(*palette.preview_glow_2))
         glow.setColorAt(1.0, QColor(0, 0, 0, 0))
         painter.fillRect(self.rect(), QBrush(glow))
 
@@ -634,13 +671,16 @@ class PreviewSurface(QWidget):
             self._paint_loading(painter)
 
         if self._drag_active:
-            pen = QPen(QColor(ACCENT_2), 2, Qt.PenStyle.DashLine)
+            pen = QPen(QColor(palette.accent_2), 2, Qt.PenStyle.DashLine)
             painter.setPen(pen)
-            painter.setBrush(QColor(59, 200, 255, 18))
+            drag_fill = QColor(palette.accent_2)
+            drag_fill.setAlpha(20)
+            painter.setBrush(drag_fill)
             painter.drawRoundedRect(QRectF(12, 12, w - 24, h - 24), 16, 16)
         painter.end()
 
     def _paint_paper(self, painter: QPainter, pixmap: QPixmap) -> None:
+        palette = ui_style.current_palette()
         w, h = self.width(), self.height()
         avail = QRectF(38, 26, max(40, w - 76), max(40, h - 52))
         pw, ph = pixmap.width(), pixmap.height()
@@ -658,12 +698,13 @@ class PreviewSurface(QWidget):
         path = self._paper_path(rect, 10.0, teeth, tooth_h)
 
         # Soft drop shadow layers.
-        for offset, alpha in ((9, 30), (6, 45), (3, 55)):
+        shadow_rgb = tuple(palette.paper_shadow)
+        for offset, alpha in zip((9, 6, 3), palette.paper_shadow_alphas):
             shadow = QPainterPath()
             shadow.addRoundedRect(rect.translated(1.5, offset), 12, 12)
-            painter.fillPath(shadow, QColor(0, 0, 0, alpha))
+            painter.fillPath(shadow, QColor(*shadow_rgb, alpha))
 
-        painter.fillPath(path, QColor("#FAF8F1"))
+        painter.fillPath(path, QColor(palette.paper_fill))
         painter.save()
         painter.setClipPath(path)
         target = QRectF(rect.left(), rect.top(), paper_w, paper_h)
@@ -676,11 +717,12 @@ class PreviewSurface(QWidget):
             painter.drawPixmap(target, pixmap, QRectF(pixmap.rect()))
         # Subtle top shadow where the paper leaves the printer.
         top_shadow = QLinearGradient(rect.left(), rect.top(), rect.left(), rect.top() + 26)
-        top_shadow.setColorAt(0.0, QColor(8, 12, 28, 78))
-        top_shadow.setColorAt(1.0, QColor(8, 12, 28, 0))
+        ts = palette.paper_top_shadow
+        top_shadow.setColorAt(0.0, QColor(*ts))
+        top_shadow.setColorAt(1.0, QColor(ts[0], ts[1], ts[2], 0))
         painter.fillRect(QRectF(rect.left(), rect.top(), paper_w, 26), QBrush(top_shadow))
         painter.restore()
-        painter.setPen(QPen(QColor(20, 26, 48, 38), 1.0))
+        painter.setPen(QPen(QColor(*palette.paper_border), 1.0))
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawPath(path)
 
@@ -704,18 +746,19 @@ class PreviewSurface(QWidget):
         return path
 
     def _paint_loading(self, painter: QPainter) -> None:
+        palette = ui_style.current_palette()
         w, h = self.width(), self.height()
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(10, 15, 30, 170))
+        painter.setBrush(QColor(*palette.loading_overlay))
         painter.drawRoundedRect(QRectF(0, 0, w, h), 14, 14)
         cx, cy = w / 2.0, h / 2.0 - 12
         rect = QRectF(cx - 16, cy - 16, 32, 32)
-        pen = QPen(QColor(ACCENT_2), 3.2)
+        pen = QPen(QColor(palette.accent_2), 3.2)
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         painter.setPen(pen)
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawArc(rect, int(self._spinner_angle * 16), 250 * 16)
-        painter.setPen(QColor("#D5DDF6"))
+        painter.setPen(QColor(palette.loading_text))
         font = QFont(self.font())
         font.setPointSize(10)
         font.setWeight(QFont.Weight.DemiBold)

@@ -42,27 +42,9 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install . "pyinstaller>=6,<7"
-      - name: Build PrintXen.exe
+      - name: Build and smoke-test PrintXen.exe
         shell: bash
-        run: |
-          python -m PyInstaller \
-            --noconfirm \
-            --clean \
-            --onefile \
-            --windowed \
-            --paths . \
-            --distpath dist \
-            --workpath build/pyinstaller \
-            --specpath . \
-            --collect-data printxen \
-            --collect-data timiniprint \
-            --copy-metadata timini-print \
-            --collect-all bleak \
-            --collect-all pypdfium2 \
-            --collect-all pypdfium2_raw \
-            --icon "${{ github.workspace }}/printxen/assets/app.ico" \
-            --name PrintXen \
-            run_printxen.py
+        run: python tools/build_windows.py
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:

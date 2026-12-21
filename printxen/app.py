@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ctypes
+import os
 import sys
 from pathlib import Path
 
@@ -21,14 +22,14 @@ from PySide6.QtWidgets import (
 from timiniprint.devices import PrinterCatalog, PrinterDevice
 
 from . import __version__
-from .config import AppConfig, load_config, save_config
-from .i18n import tr
+from .config import AppConfig, load_config, normalize_theme, save_config
+from .i18n import normalize_language, tr
 from .services.preview import SUPPORTED_EXTENSIONS
 from .services.printer import PrinterService
 from .ui.about_page import AboutPage
 from .ui.devices_page import DevicesPage
 from .ui.print_page import PrintPage
-from .ui.style import ASSETS_DIR, apply_theme
+from .ui.style import ASSETS_DIR, apply_theme, current_palette, current_theme_name
 from .ui.widgets import SegmentedControl, StatusPill, Toast, repolish, svg_icon
 
 
@@ -37,6 +38,9 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.config = config.normalized()
         self.catalog = catalog
+        app_instance = QApplication.instance()
+        if app_instance is not None:
+            apply_theme(app_instance, self.config.theme)
         self.service = PrinterService(catalog, parent=self)
         self._lang = self.config.language
         self._drag_active = False
@@ -176,6 +180,13 @@ class MainWindow(QMainWindow):
         self.page_subtitle.setObjectName("PageSubtitle")
         title_layout.addWidget(self.page_subtitle)
         top_bar.addLayout(title_layout, 1)
+        self.theme_button = QPushButton("")
+        self.theme_button.setObjectName("SecondaryButton")
+        self.theme_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.theme_button.setMinimumHeight(34)
+        self.theme_button.setIconSize(QSize(16, 16))
+        self.theme_button.clicked.connect(self.toggle_theme)
+        top_bar.addWidget(self.theme_button, 0, Qt.AlignmentFlag.AlignTop)
         self.header_status = StatusPill()
         top_bar.addWidget(self.header_status, 0, Qt.AlignmentFlag.AlignTop)
         main_layout.addLayout(top_bar)
@@ -246,8 +257,6 @@ class MainWindow(QMainWindow):
         self.set_language("en" if index == 1 else "ru")
 
     def set_language(self, language: str) -> None:
-        from .i18n import normalize_language
-
         language = normalize_language(language)
         if language == self._lang:
             return
@@ -264,18 +273,48 @@ class MainWindow(QMainWindow):
         self.version_label.setText(t("sidebar.version", version=__version__))
         self.lang_segment.set_current(1 if language == "en" else 0, emit=False)
         self._refresh_nav_labels()
+        self._refresh_theme_button()
         self.print_page.retranslate(language)
         self.devices_page.retranslate(language)
         self.about_page.retranslate(language)
         self._update_header_texts()
         self._update_header_status()
 
+    def toggle_theme(self) -> None:
+        target = "light" if self.config.theme == "dark" else "dark"
+        self.set_theme(target)
+
+    def set_theme(self, theme: str) -> None:
+        theme = normalize_theme(theme)
+        if theme != self.config.theme or theme != current_theme_name():
+            self.config.theme = theme
+            app_instance = QApplication.instance()
+            if app_instance is not None:
+                apply_theme(app_instance, theme)
+            self._refresh_nav_labels()
+            self._refresh_theme_button()
+            self._apply_windows_dark_titlebar()
+            self._schedule_save(immediate=True)
+
+    def _refresh_theme_button(self) -> None:
+        t = lambda key, **kw: tr(self._lang, key, **kw)
+        palette = current_palette()
+        if self.config.theme == "dark":
+            self.theme_button.setText(t("theme.light"))
+            self.theme_button.setToolTip(t("theme.switch_to_light"))
+            self.theme_button.setIcon(svg_icon("sun", palette.secondary_text, 16))
+        else:
+            self.theme_button.setText(t("theme.dark"))
+            self.theme_button.setToolTip(t("theme.switch_to_dark"))
+            self.theme_button.setIcon(svg_icon("moon", palette.secondary_text, 16))
+
     def _refresh_nav_labels(self) -> None:
         t = lambda key, **kw: tr(self._lang, key, **kw)
+        palette = current_palette()
         for index, (button, (icon_name, key)) in enumerate(zip(self.nav_buttons, self._nav_specs)):
             active = index == self._current_page
             button.setText(t(key))
-            color = "#E9E4FF" if active else "#8E9BBD"
+            color = palette.nav_active_icon if active else palette.nav_icon
             button.setIcon(svg_icon(icon_name, color, 18))
 
     def _update_header_texts(self) -> None:
@@ -408,7 +447,7 @@ class MainWindow(QMainWindow):
             return
         try:
             hwnd = int(self.winId())
-            value = ctypes.c_int(1)
+            value = ctypes.c_int(1 if current_theme_name() == "dark" else 0)
             ctypes.windll.dwmapi.DwmSetWindowAttribute(
                 hwnd, 20, ctypes.byref(value), ctypes.sizeof(value)
             )
@@ -427,11 +466,11 @@ def main(argv: list[str] | None = None) -> int:
     app = QApplication(sys.argv if argv is None else argv)
     app.setApplicationName("PrintXen")
     app.setOrganizationName("PrintXen")
-    apply_theme(app)
+    config = load_config()
+    apply_theme(app, config.theme)
     icon_path = ASSETS_DIR / "app.ico"
     if icon_path.exists():
         app.setWindowIcon(QIcon(str(icon_path)))
-    config = load_config()
     try:
         catalog = PrinterCatalog.load()
     except Exception as exc:  # pragma: no cover - catastrophic installation issue
@@ -439,6 +478,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     window = MainWindow(config, catalog)
     window.show()
+    if os.environ.get("PRINTXEN_SMOKE_TEST"):
+        QTimer.singleShot(600, window.close)
     return app.exec()
 
 

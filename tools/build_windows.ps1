@@ -1,4 +1,4 @@
-# Build a standalone PrintXen.exe with PyInstaller.
+# Build and smoke-test a standalone PrintXen.exe.
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
@@ -13,26 +13,7 @@ if (-not $python) {
     }
 }
 
-& $python -m PyInstaller `
-  --noconfirm `
-  --clean `
-  --onefile `
-  --windowed `
-  --paths . `
-  --distpath dist `
-  --workpath build/pyinstaller `
-  --specpath . `
-  --collect-data printxen `
-  --collect-data timiniprint `
-  --copy-metadata timini-print `
-  --collect-all bleak `
-  --collect-all pypdfium2 `
-  --collect-all pypdfium2_raw `
-  --icon (Join-Path $root "printxen\assets\app.ico") `
-  --name PrintXen `
-  run_printxen.py
-
+& $python (Join-Path $root "tools\build_windows.py")
 if ($LASTEXITCODE -ne 0) {
-    throw "PyInstaller failed with exit code $LASTEXITCODE"
+    throw "Build failed with exit code $LASTEXITCODE"
 }
-Write-Host "Built: $(Join-Path $root 'dist\PrintXen.exe')"
