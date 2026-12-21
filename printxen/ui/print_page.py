@@ -81,6 +81,7 @@ class PrintPage(QWidget):
         self._thermal_pixmap: QPixmap | None = None
         self._source_pixmap: QPixmap | None = None
         self._preview_ok = False
+        self._preview_dirty = False
         self._preview_generation = 0
         self._preview_loading = False
         self._closing = False
@@ -100,7 +101,7 @@ class PrintPage(QWidget):
         self._preview_bridge.done.connect(self._on_preview_done)
         self._preview_timer = QTimer(self)
         self._preview_timer.setSingleShot(True)
-        self._preview_timer.setInterval(170)
+        self._preview_timer.setInterval(120)
         self._preview_timer.timeout.connect(self._start_preview_render)
 
         self._build_ui()
@@ -144,6 +145,11 @@ class PrintPage(QWidget):
         self.surface.choose_clicked.connect(self.choose_file)
         self.preview_card.body.addWidget(self.surface, 1)
 
+        self.preview_note = QLabel("")
+        self.preview_note.setObjectName("Hint")
+        self.preview_note.setWordWrap(True)
+        self.preview_note.hide()
+
         self.preview_footer = QWidget()
         footer_layout = QHBoxLayout(self.preview_footer)
         footer_layout.setContentsMargins(2, 0, 2, 0)
@@ -183,6 +189,7 @@ class PrintPage(QWidget):
         self.remove_button.clicked.connect(self.clear_file)
         footer_layout.addWidget(self.remove_button)
         self.preview_card.body.addWidget(self.preview_footer)
+        self.preview_card.body.addWidget(self.preview_note)
         root.addWidget(self.preview_card, 1)
 
         # ---------------- Right: settings column ----------------
@@ -331,12 +338,18 @@ class PrintPage(QWidget):
         self.adjust_controls = QWidget()
         controls_layout = QVBoxLayout(self.adjust_controls)
         controls_layout.setContentsMargins(0, 0, 0, 0)
-        controls_layout.setSpacing(13)
+        controls_layout.setSpacing(12)
         self.brightness_row = SliderRow("", -50, 50, self.config.brightness)
         self.contrast_row = SliderRow("", -50, 50, self.config.contrast)
+        self.gamma_row = SliderRow("", -50, 50, self.config.gamma)
+        self.black_point_row = SliderRow("", 0, 60, self.config.black_point)
+        self.white_point_row = SliderRow("", 0, 60, self.config.white_point)
         self.sharpness_row = SliderRow("", 0, 100, self.config.sharpness)
         controls_layout.addWidget(self.brightness_row)
         controls_layout.addWidget(self.contrast_row)
+        controls_layout.addWidget(self.gamma_row)
+        controls_layout.addWidget(self.black_point_row)
+        controls_layout.addWidget(self.white_point_row)
         controls_layout.addWidget(self.sharpness_row)
         toggles_row = QHBoxLayout()
         toggles_row.setContentsMargins(0, 2, 0, 0)
@@ -362,6 +375,9 @@ class PrintPage(QWidget):
 
         self.brightness_row.value_changed.connect(self._on_adjust_changed)
         self.contrast_row.value_changed.connect(self._on_adjust_changed)
+        self.gamma_row.value_changed.connect(self._on_adjust_changed)
+        self.black_point_row.value_changed.connect(self._on_adjust_changed)
+        self.white_point_row.value_changed.connect(self._on_adjust_changed)
         self.sharpness_row.value_changed.connect(self._on_adjust_changed)
         self.invert_switch.toggled.connect(self._on_adjust_changed)
         self.autocontrast_switch.toggled.connect(self._on_adjust_changed)
@@ -394,6 +410,10 @@ class PrintPage(QWidget):
         self.paper_combo.setCursor(Qt.CursorShape.PointingHandCursor)
         self.paper_combo.currentIndexChanged.connect(self._on_paper_changed)
         card.body.addWidget(self.paper_combo)
+        self.paper_hint = QLabel("")
+        self.paper_hint.setObjectName("Hint")
+        self.paper_hint.setWordWrap(True)
+        card.body.addWidget(self.paper_hint)
 
         # Dithering mode
         self.mode_label = QLabel("")
@@ -404,7 +424,8 @@ class PrintPage(QWidget):
         self.mode_combo.currentIndexChanged.connect(self._on_mode_changed)
         card.body.addWidget(self.mode_combo)
         self.mode_hint = QLabel("")
-        self.mode_hint.setObjectName("Muted")
+        self.mode_hint.setObjectName("Hint")
+        self.mode_hint.setWordWrap(True)
         card.body.addWidget(self.mode_hint)
 
         self.density_row = SliderRow("", 1, 5, self.config.blackening)
@@ -422,6 +443,10 @@ class PrintPage(QWidget):
         rotate_row.addStretch(1)
         rotate_row.addWidget(self.rotate_switch)
         card.body.addLayout(rotate_row)
+        self.rotate_hint = QLabel("")
+        self.rotate_hint.setObjectName("Hint")
+        self.rotate_hint.setWordWrap(True)
+        card.body.addWidget(self.rotate_hint)
 
         trim_row = QHBoxLayout()
         trim_row.setContentsMargins(0, 0, 0, 0)
@@ -442,6 +467,10 @@ class PrintPage(QWidget):
         trim_tb_row.addStretch(1)
         trim_tb_row.addWidget(self.trim_tb_switch)
         card.body.addLayout(trim_tb_row)
+        self.trim_hint = QLabel("")
+        self.trim_hint.setObjectName("Hint")
+        self.trim_hint.setWordWrap(True)
+        card.body.addWidget(self.trim_hint)
 
         # PDF options
         self.pdf_box = QWidget()
@@ -456,6 +485,10 @@ class PrintPage(QWidget):
         self.pdf_pages_edit.setText(self.config.pdf_pages)
         self.pdf_pages_edit.textEdited.connect(self._on_pdf_pages_changed)
         pdf_layout.addWidget(self.pdf_pages_edit)
+        self.pdf_pages_hint = QLabel("")
+        self.pdf_pages_hint.setObjectName("Hint")
+        self.pdf_pages_hint.setWordWrap(True)
+        pdf_layout.addWidget(self.pdf_pages_hint)
         self.pdf_gap_row = SliderRow("", 0, 30, self.config.pdf_gap_mm)
         self.pdf_gap_row.value_changed.connect(self._on_print_control_changed)
         pdf_layout.addWidget(self.pdf_gap_row)
@@ -479,11 +512,15 @@ class PrintPage(QWidget):
         wrap_row.addStretch(1)
         wrap_row.addWidget(self.text_wrap_switch)
         text_layout.addLayout(wrap_row)
+        self.text_wrap_hint = QLabel("")
+        self.text_wrap_hint.setObjectName("Hint")
+        self.text_wrap_hint.setWordWrap(True)
+        text_layout.addWidget(self.text_wrap_hint)
         card.body.addWidget(self.text_box)
         self.text_box.hide()
 
         self.settings_hint = QLabel("")
-        self.settings_hint.setObjectName("Tiny")
+        self.settings_hint.setObjectName("Hint")
         card.body.addWidget(self.settings_hint)
 
         self.density_row.value_changed.connect(self._on_density_changed)
@@ -519,6 +556,7 @@ class PrintPage(QWidget):
         self.preview_tabs.set_label(0, t("preview.tab.thermal"))
         self.preview_tabs.set_label(1, t("preview.tab.original"))
         self.badge_label.setText(t("preview.badge"))
+        self.preview_note.setText(t("preview.truth_note"))
         self.replace_button.setText(t("preview.file.replace"))
         self.remove_button.setText(t("preview.file.remove"))
         self.surface.set_empty_texts(
@@ -540,30 +578,69 @@ class PrintPage(QWidget):
         self.adjust_title.setText(t("adjust.section"))
         self.adjust_reset_button.setText(t("adjust.reset"))
         self.invert_label.setText(t("adjust.invert"))
+        self.invert_label.setToolTip(t("adjust.invert.hint"))
+        self.invert_switch.setToolTip(t("adjust.invert.hint"))
         self.autocontrast_label.setText(t("adjust.autocontrast"))
+        self.autocontrast_label.setToolTip(t("adjust.autocontrast.hint"))
+        self.autocontrast_switch.setToolTip(t("adjust.autocontrast.hint"))
         self.adjust_note.setText(t("adjust.images_only"))
-        self.brightness_row.set_texts(t("adjust.brightness"), self._fmt_signed)
-        self.contrast_row.set_texts(t("adjust.contrast"), self._fmt_signed)
-        self.sharpness_row.set_texts(t("adjust.sharpness"), self._fmt_unsigned)
+        self.brightness_row.set_texts(
+            t("adjust.brightness"), self._fmt_signed, t("adjust.brightness.hint")
+        )
+        self.contrast_row.set_texts(
+            t("adjust.contrast"), self._fmt_signed, t("adjust.contrast.hint")
+        )
+        self.gamma_row.set_texts(
+            t("adjust.gamma"), self._fmt_signed, t("adjust.gamma.hint")
+        )
+        self.black_point_row.set_texts(
+            t("adjust.black_point"), self._fmt_unsigned, t("adjust.black_point.hint")
+        )
+        self.white_point_row.set_texts(
+            t("adjust.white_point"), self._fmt_unsigned, t("adjust.white_point.hint")
+        )
+        self.sharpness_row.set_texts(
+            t("adjust.sharpness"), self._fmt_unsigned, t("adjust.sharpness.hint")
+        )
 
         self.settings_title.setText(t("settings.section"))
         self.settings_reset_button.setText(t("settings.reset"))
         self.paper_label.setText(t("settings.paper"))
+        self.paper_label.setToolTip(t("settings.paper.hint"))
+        self.paper_combo.setToolTip(t("settings.paper.hint"))
+        self.paper_hint.setText(t("settings.paper.hint"))
         self.mode_label.setText(t("settings.mode"))
-        self.mode_hint.setText(t("settings.mode.hint"))
         self.density_row.set_texts(t("settings.density"), self._fmt_density)
-        self.feed_row.set_texts(t("settings.feed"), self._fmt_feed)
+        self.feed_row.set_texts(t("settings.feed"), self._fmt_feed, t("settings.feed.hint"))
         self.rotate_label.setText(t("settings.rotate"))
+        self.rotate_label.setToolTip(t("settings.rotate.hint"))
+        self.rotate_switch.setToolTip(t("settings.rotate.hint"))
+        self.rotate_hint.setText(t("settings.rotate.hint"))
         self.trim_side_label.setText(t("settings.trim.side"))
+        self.trim_side_label.setToolTip(t("settings.trim.side.hint"))
+        self.trim_side_switch.setToolTip(t("settings.trim.side.hint"))
         self.trim_tb_label.setText(t("settings.trim.top_bottom"))
+        self.trim_tb_label.setToolTip(t("settings.trim.top_bottom.hint"))
+        self.trim_tb_switch.setToolTip(t("settings.trim.top_bottom.hint"))
+        self.trim_hint.setText(t("settings.trim.hint"))
         self.pdf_pages_label.setText(t("settings.pdf.pages"))
         self.pdf_pages_edit.setPlaceholderText(t("settings.pdf.pages.placeholder"))
-        self.pdf_gap_row.set_texts(t("settings.pdf.gap"), self._fmt_gap)
-        self.text_columns_row.set_texts(t("settings.text.columns"), self._fmt_columns)
+        self.pdf_pages_edit.setToolTip(t("settings.pdf.pages.hint"))
+        self.pdf_pages_hint.setText(t("settings.pdf.pages.hint"))
+        self.pdf_gap_row.set_texts(
+            t("settings.pdf.gap"), self._fmt_gap, t("settings.pdf.gap.hint")
+        )
+        self.text_columns_row.set_texts(
+            t("settings.text.columns"), self._fmt_columns, t("settings.text.columns.hint")
+        )
         self.text_wrap_label.setText(t("settings.text.wrap"))
+        self.text_wrap_label.setToolTip(t("settings.text.wrap.hint"))
+        self.text_wrap_switch.setToolTip(t("settings.text.wrap.hint"))
+        self.text_wrap_hint.setText(t("settings.text.wrap.hint"))
         self.settings_hint.setText(t("settings.hint"))
 
         self._retranslate_mode_combo()
+        self._update_density_state()
         self._refresh_dynamic_texts()
 
     def on_theme_changed(self) -> None:
@@ -588,6 +665,30 @@ class PrintPage(QWidget):
             if found >= 0:
                 self.mode_combo.setCurrentIndex(found)
             self.mode_combo.blockSignals(False)
+        self._update_mode_hint()
+
+    def _update_mode_hint(self) -> None:
+        value = self.mode_combo.currentData() or self.config.image_mode
+        key = f"settings.mode.{value}.hint"
+        text = tr(self.lang, key)
+        if text == key:
+            text = tr(self.lang, "settings.mode.hint")
+        self.mode_hint.setText(text)
+        self.mode_label.setToolTip(text)
+        self.mode_combo.setToolTip(text)
+
+    def _update_density_state(self) -> None:
+        supported = bool(self._options and self._options.blackening_levels)
+        self.density_row.setEnabled(supported)
+        hint = tr(
+            self.lang,
+            "settings.density.hint" if supported else "settings.density.unavailable",
+        )
+        self.density_row.set_texts(
+            tr(self.lang, "settings.density"),
+            self._fmt_density,
+            hint,
+        )
 
     def _refresh_dynamic_texts(self) -> None:
         self._update_printer_card()
@@ -784,6 +885,7 @@ class PrintPage(QWidget):
         self.mode_combo.setEnabled(self.mode_combo.count() > 1)
         self.mode_combo.blockSignals(False)
         self._retranslate_mode_combo()
+        self._update_density_state()
 
     # ==================================================================
     # Controls sync & handlers
@@ -802,6 +904,9 @@ class PrintPage(QWidget):
         try:
             self.brightness_row.set_value(self.config.brightness)
             self.contrast_row.set_value(self.config.contrast)
+            self.gamma_row.set_value(self.config.gamma)
+            self.black_point_row.set_value(self.config.black_point)
+            self.white_point_row.set_value(self.config.white_point)
             self.sharpness_row.set_value(self.config.sharpness)
             self.invert_switch.setChecked(self.config.invert)
             self.autocontrast_switch.setChecked(self.config.autocontrast)
@@ -823,6 +928,9 @@ class PrintPage(QWidget):
     def _on_adjust_changed(self, *_args) -> None:
         self.config.brightness = self.brightness_row.value()
         self.config.contrast = self.contrast_row.value()
+        self.config.gamma = self.gamma_row.value()
+        self.config.black_point = self.black_point_row.value()
+        self.config.white_point = self.white_point_row.value()
         self.config.sharpness = self.sharpness_row.value()
         self.config.invert = self.invert_switch.isChecked()
         self.config.autocontrast = self.autocontrast_switch.isChecked()
@@ -833,6 +941,9 @@ class PrintPage(QWidget):
     def _reset_adjustments(self) -> None:
         self.config.brightness = 0
         self.config.contrast = 0
+        self.config.gamma = 0
+        self.config.black_point = 0
+        self.config.white_point = 0
         self.config.sharpness = 0
         self.config.invert = False
         self.config.autocontrast = False
@@ -853,6 +964,7 @@ class PrintPage(QWidget):
             self._refresh_device_context(render=True)
 
     def _on_mode_changed(self, _index: int) -> None:
+        self._update_mode_hint()
         value = self.mode_combo.currentData()
         if not value:
             return
@@ -940,6 +1052,7 @@ class PrintPage(QWidget):
         self._thermal_pixmap = None
         self._source_pixmap = None
         self._preview_ok = False
+        self._preview_dirty = True
         self.config.last_dir = str(file_path.parent)
         self.config_changed.emit()
         self._apply_file_ui()
@@ -964,6 +1077,8 @@ class PrintPage(QWidget):
         self._thermal_pixmap = None
         self._source_pixmap = None
         self._preview_ok = False
+        self._preview_dirty = False
+        self.preview_note.hide()
         self.surface.show_empty()
         self._apply_file_ui()
         self._update_print_state()
@@ -979,6 +1094,7 @@ class PrintPage(QWidget):
         self.adjust_note.setVisible(not is_image)
         self.adjust_reset_button.setEnabled(is_image)
         self.info_chip.setVisible(has_file and self._preview_result is not None)
+        self.preview_note.setVisible(has_file and self._preview_ok)
         self._update_file_ui_text()
         self._update_page_controls()
 
@@ -1014,11 +1130,15 @@ class PrintPage(QWidget):
     def _schedule_preview(self) -> None:
         if not self.current_path:
             return
+        self._preview_dirty = True
         self._preview_timer.start()
+        self._update_print_state()
 
     def _request_preview_now(self) -> None:
         self._preview_timer.stop()
+        self._preview_dirty = True
         self._start_preview_render()
+        self._update_print_state()
 
     def _start_preview_render(self) -> None:
         if not self.current_path or self._closing:
@@ -1068,12 +1188,14 @@ class PrintPage(QWidget):
         status, generation, data = payload
         if generation != self._preview_generation:
             return
+        self._preview_dirty = False
         if status == "error":
             self._preview_ok = False
             self._preview_result = None
             self._thermal_pixmap = None
             self._source_pixmap = None
             detail = str(data)
+            self.preview_note.hide()
             self.surface.show_error(
                 tr(self.lang, "preview.error.title"),
                 detail,
@@ -1085,6 +1207,7 @@ class PrintPage(QWidget):
         result: PreviewResult = data
         self._preview_ok = True
         self._preview_result = result
+        self.preview_note.setVisible(self.current_path is not None)
         self._page_index = result.page_index
         self._page_count = result.page_count
         thermal = QPixmap()
@@ -1145,6 +1268,7 @@ class PrintPage(QWidget):
         if target == self._page_index:
             return
         self._page_index = target
+        self._preview_dirty = True
         self._update_page_controls()
         self.surface.set_loading(True)
         self.surface.set_loading_text(tr(self.lang, "preview.loading"))
@@ -1211,6 +1335,7 @@ class PrintPage(QWidget):
             self._connected_device is not None
             and self.current_path is not None
             and self._preview_ok
+            and not self._preview_dirty
             and not self._motion_busy
         )
         self.print_button.setEnabled(can_print)
@@ -1218,6 +1343,8 @@ class PrintPage(QWidget):
             self.status_label.setText(tr(self.lang, "print.status.need_printer"))
         elif self.current_path is None:
             self.status_label.setText(tr(self.lang, "print.status.need_file"))
+        elif self._preview_dirty:
+            self.status_label.setText(tr(self.lang, "preview.updating"))
         elif not self._preview_ok:
             if self._preview_result is None and self.surface._loading:
                 self.status_label.setText(tr(self.lang, "preview.loading"))
@@ -1234,7 +1361,7 @@ class PrintPage(QWidget):
         if not self.current_path:
             self.notification.emit(tr(self.lang, "print.status.need_file"), "error")
             return
-        if not self._preview_ok or self._printing:
+        if not self._preview_ok or self._preview_dirty or self._printing:
             return
         mode_value = self.mode_combo.currentData() or self.config.image_mode
         try:

@@ -11,6 +11,9 @@ def test_defaults_and_normalization():
         brightness=-999,
         contrast=999,
         sharpness=400,
+        gamma=999,
+        black_point=-5,
+        white_point=999,
         pdf_gap_mm=100,
         text_columns=999,
         paper_preset_key="",
@@ -23,6 +26,9 @@ def test_defaults_and_normalization():
     assert config.brightness == -50
     assert config.contrast == 50
     assert config.sharpness == 100
+    assert config.gamma == 50
+    assert config.black_point == 0
+    assert config.white_point == 60
     assert config.pdf_gap_mm == 30
     assert config.text_columns == 80
     assert config.paper_preset_key is None
@@ -39,6 +45,9 @@ def test_save_load_roundtrip(tmp_path):
         brightness=12,
         contrast=-8,
         sharpness=35,
+        gamma=-15,
+        black_point=10,
+        white_point=20,
         invert=True,
         paper_preset_key="plain_384r",
     )
@@ -52,6 +61,9 @@ def test_save_load_roundtrip(tmp_path):
     assert loaded.brightness == 12
     assert loaded.contrast == -8
     assert loaded.sharpness == 35
+    assert loaded.gamma == -15
+    assert loaded.black_point == 10
+    assert loaded.white_point == 20
     assert loaded.invert is True
     assert loaded.paper_preset_key == "plain_384r"
 

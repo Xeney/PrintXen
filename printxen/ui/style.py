@@ -514,6 +514,10 @@ QLabel#Tiny {{
     color: {t.dim};
     font-size: 11px;
 }}
+QLabel#Hint {{
+    color: {t.muted};
+    font-size: 11px;
+}}
 QLabel#EmptyTitle {{
     color: {t.empty_title};
     font-size: 20px;

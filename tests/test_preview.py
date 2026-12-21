@@ -1,14 +1,17 @@
 from io import BytesIO
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 from timiniprint.devices import PrinterCatalog
+from timiniprint.printing.document_renderer import DocumentRenderer, RenderDocument
 from timiniprint.printing.settings import ImageMode
+from timiniprint.raster import PixelFormat
 
 from printxen.config import AppConfig
 from printxen.services.preview import (
     ImageAdjustments,
     PreviewRequest,
+    apply_image_adjustments,
     file_kind,
     prepared_input,
     print_settings_from_config,
@@ -81,6 +84,70 @@ def test_render_preview_returns_thermal_and_color_images(tmp_path):
     values = set(thermal_pixels)
     assert any(value < 40 for value in values)
     assert any(value > 200 for value in values)
+
+
+def test_adjustments_gamma_and_levels_change_pixels(tmp_path):
+    photo = _sample_photo(tmp_path)
+    base = Image.open(photo).convert("RGB")
+    output = tmp_path / "edited.png"
+    apply_image_adjustments(
+        photo,
+        ImageAdjustments(gamma=40, black_point=20, white_point=15),
+        output,
+    )
+    edited = Image.open(output).convert("RGB")
+    assert edited.size == base.size
+    assert ImageChops.difference(base, edited).getbbox() is not None
+    # Neutral adjustments are a no-op flag for prepared_input.
+    assert ImageAdjustments().is_neutral
+    assert not ImageAdjustments(gamma=1).is_neutral
+    assert not ImageAdjustments(black_point=1).is_neutral
+    assert not ImageAdjustments(white_point=1).is_neutral
+
+
+def test_preview_is_rebuilt_from_exact_print_raster(tmp_path):
+    photo = _sample_photo(tmp_path)
+    catalog = PrinterCatalog.load()
+    device = catalog.device_from_model("gt01")
+    config = AppConfig(image_mode="atkinson")
+    settings = print_settings_from_config(config)
+    result = render_preview(PreviewRequest(path=str(photo), page_index=0, device=device, settings=settings))
+    preview_image = Image.open(BytesIO(result.thermal_png)).convert("L")
+
+    renderer = DocumentRenderer()
+    document = RenderDocument(str(photo))
+    plan = renderer.plan_document(document, device, settings)
+    rendered = renderer.print_page(plan, plan.pages[0], device, settings)
+    pipeline = rendered.image_pipeline
+    raster = rendered.raster_set.rasters[pipeline.default_format]
+    assert raster.pixel_format is PixelFormat.BW1
+    expected = Image.frombytes(
+        "L",
+        (raster.width, raster.height),
+        bytes(0 if pixel else 255 for pixel in raster.pixels),
+    )
+    assert preview_image.size == expected.size
+    assert ImageChops.difference(preview_image, expected).getbbox() is None
+
+
+def test_grayscale_preview_matches_library_preview_for_gray_device(tmp_path):
+    photo = _sample_photo(tmp_path)
+    catalog = PrinterCatalog.load()
+    device = catalog.device_from_model("v5x")
+    for mode in ("grayscale", "atkinson"):
+        config = AppConfig(image_mode=mode)
+        settings = print_settings_from_config(config)
+        result = render_preview(
+            PreviewRequest(path=str(photo), page_index=0, device=device, settings=settings)
+        )
+        renderer = DocumentRenderer()
+        document = RenderDocument(str(photo))
+        plan = renderer.plan_document(document, device, settings)
+        library_preview = renderer.preview_page(plan, plan.pages[0], device, settings)
+        actual = Image.open(BytesIO(result.thermal_png)).convert("L")
+        expected = Image.open(BytesIO(library_preview.png)).convert("L")
+        assert actual.size == expected.size
+        assert ImageChops.difference(actual, expected).getbbox() is None
 
 
 def test_rotation_and_mode_affect_preview(tmp_path):

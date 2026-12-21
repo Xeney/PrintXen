@@ -37,6 +37,9 @@ class AppConfig:
     brightness: int = 0
     contrast: int = 0
     sharpness: int = 0
+    gamma: int = 0
+    black_point: int = 0
+    white_point: int = 0
     invert: bool = False
     autocontrast: bool = False
     pdf_pages: str = ""
@@ -62,6 +65,9 @@ class AppConfig:
             brightness=_clamp_int(self.brightness, -50, 50, 0),
             contrast=_clamp_int(self.contrast, -50, 50, 0),
             sharpness=_clamp_int(self.sharpness, 0, 100, 0),
+            gamma=_clamp_int(self.gamma, -50, 50, 0),
+            black_point=_clamp_int(self.black_point, 0, 60, 0),
+            white_point=_clamp_int(self.white_point, 0, 60, 0),
             invert=bool(self.invert),
             autocontrast=bool(self.autocontrast),
             pdf_pages=str(self.pdf_pages or "").strip(),

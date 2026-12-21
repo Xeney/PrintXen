@@ -210,12 +210,14 @@ class SliderRow(QWidget):
         value: int,
         formatter: Callable[[int], str] | None = None,
         parent: QWidget | None = None,
+        hint: str = "",
     ) -> None:
         super().__init__(parent)
         self._formatter = formatter or (lambda v: str(v))
+        self._hint_text = ""
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(7)
+        layout.setSpacing(5)
         header = QHBoxLayout()
         header.setContentsMargins(0, 0, 0, 0)
         header.setSpacing(8)
@@ -237,9 +239,24 @@ class SliderRow(QWidget):
         self.slider.setCursor(Qt.CursorShape.PointingHandCursor)
         self.slider.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         layout.addWidget(self.slider)
+        self.hint_label = QLabel("")
+        self.hint_label.setObjectName("Hint")
+        self.hint_label.setWordWrap(True)
+        self.hint_label.hide()
+        layout.addWidget(self.hint_label)
         self._value = value
         self._update_value_label(value)
+        self.set_hint(hint)
         self.slider.valueChanged.connect(self._on_changed)
+
+    def set_hint(self, text: str) -> None:
+        self._hint_text = text or ""
+        self.hint_label.setText(self._hint_text)
+        self.hint_label.setVisible(bool(self._hint_text))
+        tooltip = self._hint_text
+        self.setToolTip(tooltip)
+        self.title_label.setToolTip(tooltip)
+        self.slider.setToolTip(tooltip)
 
     def _on_changed(self, value: int) -> None:
         self._value = value
@@ -262,10 +279,17 @@ class SliderRow(QWidget):
         self.slider.blockSignals(False)
         self._update_value_label(value)
 
-    def set_texts(self, title: str, formatter: Callable[[int], str] | None = None) -> None:
+    def set_texts(
+        self,
+        title: str,
+        formatter: Callable[[int], str] | None = None,
+        hint: str | None = None,
+    ) -> None:
         self.title_label.setText(title)
         if formatter is not None:
             self._formatter = formatter
+        if hint is not None:
+            self.set_hint(hint)
         self._update_value_label(self.slider.value())
 
 
@@ -686,12 +710,20 @@ class PreviewSurface(QWidget):
         pw, ph = pixmap.width(), pixmap.height()
         if pw <= 0 or ph <= 0:
             return
+        thermal = self._mode == "thermal"
         max_w = min(avail.width(), 470)
         scale = min(max_w / pw, avail.height() / ph)
+        if thermal and scale >= 1.0:
+            # Prefer whole-number magnification for crisp 1-bit thermal dots.
+            scale = float(max(1, int(scale)))
         paper_w = max(80.0, pw * scale)
         paper_h = max(60.0, ph * scale)
         x = avail.left() + (avail.width() - paper_w) / 2.0
         y = avail.top() + (avail.height() - paper_h) / 2.0
+        if thermal:
+            # Keep dot boundaries on integer pixels.
+            x, y = round(x), round(y)
+            paper_w, paper_h = round(paper_w), round(paper_h)
         rect = QRectF(x, y, paper_w, paper_h)
         teeth = max(8, int(paper_w / 15))
         tooth_h = 7.0
@@ -708,10 +740,14 @@ class PreviewSurface(QWidget):
         painter.save()
         painter.setClipPath(path)
         target = QRectF(rect.left(), rect.top(), paper_w, paper_h)
-        if self._mode == "thermal":
+        if thermal:
+            # Nearest-neighbour scaling preserves the exact dot pattern; smooth
+            # scaling would blur 1-bit dots into grey and misrepresent the print.
             painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Multiply)
-            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
             painter.drawPixmap(target, pixmap, QRectF(pixmap.rect()))
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         else:
             painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
             painter.drawPixmap(target, pixmap, QRectF(pixmap.rect()))

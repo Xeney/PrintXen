@@ -39,6 +39,20 @@ def test_main_window_loads_file_and_switches_language(tmp_path, monkeypatch):
         assert window.print_page._preview_ok, window.print_page.surface._state
         assert window.print_page._preview_result is not None
         assert window.print_page._preview_result.page_count == 1
+        assert window.print_page.gamma_row.hint_label.text()
+        assert window.print_page.mode_hint.text()
+        assert not window.print_page.preview_note.isHidden()
+
+        window.print_page.gamma_row.slider.setValue(20)
+        app.processEvents()
+        assert window.print_page.config.gamma == 20
+        deadline = time.time() + 8.0
+        while time.time() < deadline and window.print_page._preview_dirty:
+            app.processEvents()
+            time.sleep(0.02)
+        assert not window.print_page._preview_dirty
+        window.print_page._reset_adjustments()
+        app.processEvents()
         window.set_language("en")
         app.processEvents()
         assert window.page_title.text() == "Print Studio"
