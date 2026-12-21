@@ -9,6 +9,7 @@ from timiniprint.devices import PrinterCatalog
 
 from printxen import app as app_module
 from printxen.config import AppConfig
+from printxen.ui import style as ui_style
 from printxen.ui.style import apply_theme
 
 
@@ -67,12 +68,12 @@ def test_main_window_loads_file_and_switches_language(tmp_path, monkeypatch):
         app.processEvents()
         assert window.config.theme == "light"
         assert window.theme_button.text() == "Тёмная тема"
-        assert "#F3F5FB" in app.styleSheet()
+        assert ui_style.LIGHT.bg in app.styleSheet()
         window.toggle_theme()
         app.processEvents()
         assert window.config.theme == "dark"
         assert window.theme_button.text() == "Светлая тема"
-        assert "#0A0F1E" in app.styleSheet()
+        assert ui_style.DARK.bg in app.styleSheet()
     finally:
         window.close()
         app.processEvents()
