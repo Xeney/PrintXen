@@ -1,0 +1,76 @@
+name: Build & Test
+
+on:
+  push:
+    branches: [master, main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    name: Tests (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install . pytest
+      - name: Run tests
+        shell: bash
+        run: python -m pytest -q tests
+
+  build:
+    name: Build Windows executable
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install build dependencies
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install . "pyinstaller>=6,<7"
+      - name: Build PrintXen.exe
+        shell: bash
+        run: |
+          python -m PyInstaller \
+            --noconfirm \
+            --clean \
+            --onefile \
+            --windowed \
+            --paths . \
+            --distpath dist \
+            --workpath build/pyinstaller \
+            --specpath . \
+            --collect-data printxen \
+            --collect-data timiniprint \
+            --copy-metadata timini-print \
+            --collect-all bleak \
+            --collect-all pypdfium2 \
+            --collect-all pypdfium2_raw \
+            --icon "${{ github.workspace }}/printxen/assets/app.ico" \
+            --name PrintXen \
+            run_printxen.py
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PrintXen-Windows-x64
+          path: dist/PrintXen.exe
+      - name: Publish release asset
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: dist/PrintXen.exe

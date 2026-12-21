@@ -1,0 +1,38 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "printxen"
+version = "1.0.0"
+description = "PrintXen — beautiful thermal photo printing studio for Windows"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+dependencies = [
+    "PySide6-Essentials>=6.7,<7",
+    "Pillow>=10",
+    "timini-print @ git+https://github.com/Dejniel/TiMini-Print.git@361af97b7559fd7c8f77323b66ccd6a9388b6b44",
+]
+
+[project.scripts]
+printxen = "printxen.app:main"
+
+[project.gui-scripts]
+printxen-gui = "printxen.app:main"
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["printxen"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+ignore = ["BLE001", "S110"]

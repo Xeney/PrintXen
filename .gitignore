@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+build/
+dist/
+*.spec
+.screenshots/
+*.log
+.DS_Store
+Thumbs.db
+printxen/assets/*_source.png

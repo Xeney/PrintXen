@@ -1,0 +1,53 @@
+import os
+import time
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PIL import Image, ImageDraw
+from PySide6.QtWidgets import QApplication
+from timiniprint.devices import PrinterCatalog
+
+from printxen import app as app_module
+from printxen.config import AppConfig
+from printxen.ui.style import apply_theme
+
+
+def _sample_photo(path):
+    image = Image.new("RGB", (420, 560), "white")
+    draw = ImageDraw.Draw(image)
+    for y in range(560):
+        draw.line([(0, y), (420, y)], fill=(50 + y // 4, 80, 220 - y // 5))
+    draw.ellipse((130, 150, 290, 310), fill=(255, 215, 70))
+    image.save(path)
+
+
+def test_main_window_loads_file_and_switches_language(tmp_path, monkeypatch):
+    app = QApplication.instance() or QApplication([])
+    apply_theme(app)
+    monkeypatch.setattr(app_module, "save_config", lambda *args, **kwargs: None)
+    config = AppConfig(language="ru", model_key="gt01")
+    window = app_module.MainWindow(config, PrinterCatalog.load())
+    try:
+        assert window.page_title.text() == "Печать"
+        photo = tmp_path / "photo.png"
+        _sample_photo(photo)
+        assert window.print_page.load_file(str(photo))
+        deadline = time.time() + 8.0
+        while time.time() < deadline and not window.print_page._preview_ok:
+            app.processEvents()
+            time.sleep(0.02)
+        assert window.print_page._preview_ok, window.print_page.surface._state
+        assert window.print_page._preview_result is not None
+        assert window.print_page._preview_result.page_count == 1
+        window.set_language("en")
+        app.processEvents()
+        assert window.page_title.text() == "Print Studio"
+        assert window.print_page.printer_title.text() == "Printer"
+        assert window.print_page.print_button.text() == "Print"
+        window.set_language("ru")
+        app.processEvents()
+        assert window.page_title.text() == "Печать"
+        assert window.print_page.print_button.text() == "Напечатать"
+    finally:
+        window.close()
+        app.processEvents()
