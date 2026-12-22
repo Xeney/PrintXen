@@ -595,7 +595,7 @@ def test_printxen_ble_control_exposes_methods_and_event_fields():
     package_root = ROOT / "packages" / "printxen_ble"
     sys.path.insert(0, str(package_root))
     try:
-        from printxen_ble import BleNotificationEvent, PrintXenBle
+        from printxen_ble import BleDisconnectedEvent, BleNotificationEvent, PrintXenBle
     finally:
         sys.path.remove(str(package_root))
     assert "on_notification" in PrintXenBle._event_fields
@@ -625,3 +625,114 @@ def test_printxen_ble_control_exposes_methods_and_event_fields():
         payload="AAA=",
     )
     assert event.characteristic == V5X_NOTIFY
+    gone = BleDisconnectedEvent(
+        name="disconnected",
+        control=control,
+        device_id="AA:BB:CC:DD:EE:01",
+    )
+    assert gone.device_id == "AA:BB:CC:DD:EE:01"
+
+
+def test_printxen_ble_event_dispatch_resolves_typed_events():
+    """Regression test for Flet 1.1.4 ``get_event_field_type()`` IndexError.
+
+    Flet 1.1.4 resolves event handler fields with ``typing.get_args()`` and does
+    not evaluate postponed (string) annotations.  Before the fix the first BLE
+    notification crashed with
+    ``RuntimeError: [resolve error] on_notification: tuple index out of range``.
+    Dispatch must build typed event dataclasses and reach the bridge handlers.
+    """
+    from flet.controls.control_event import get_event_field_type
+
+    package_root = ROOT / "packages" / "printxen_ble"
+    sys.path.insert(0, str(package_root))
+    try:
+        from printxen_ble import BleDisconnectedEvent, BleNotificationEvent, PrintXenBle
+    finally:
+        sys.path.remove(str(package_root))
+
+    # Annotations must be real typing objects, not strings from PEP 563.
+    for field in ("on_notification", "on_disconnected"):
+        assert not isinstance(PrintXenBle.__annotations__[field], str)
+
+    received: list = []
+    disconnected: list = []
+    control = PrintXenBle(
+        on_notification=lambda event: received.append(event),
+        on_disconnected=lambda event: disconnected.append(event),
+    )
+    assert get_event_field_type(control, "on_notification") is BleNotificationEvent
+    assert get_event_field_type(control, "on_disconnected") is BleDisconnectedEvent
+
+    after_events: list = []
+
+    class _FakeSession:
+        def __init__(self) -> None:
+            self.index: dict = {}
+
+        async def after_event(self, _control):
+            after_events.append(_control)
+
+    fake_page = types.SimpleNamespace(session=_FakeSession())
+
+    class _PageBackedControl(PrintXenBle):
+        @property
+        def page(self):
+            return fake_page
+
+    dispatched = _PageBackedControl(
+        on_notification=lambda event: received.append(event),
+        on_disconnected=lambda event: disconnected.append(event),
+    )
+    asyncio.run(
+        dispatched._trigger_event(
+            "notification",
+            {"characteristic": V5X_NOTIFY, "payload": "AQID"},
+        )
+    )
+    assert len(received) == 1
+    notification = received[0]
+    assert isinstance(notification, BleNotificationEvent)
+    assert notification.name == "notification"
+    assert notification.control is dispatched
+    assert notification.characteristic == V5X_NOTIFY
+    assert notification.payload == "AQID"
+
+    asyncio.run(
+        dispatched._trigger_event(
+            "disconnected",
+            {"device_id": "AA:BB:CC:DD:EE:01"},
+        )
+    )
+    assert len(disconnected) == 1
+    gone = disconnected[0]
+    assert isinstance(gone, BleDisconnectedEvent)
+    assert gone.name == "disconnected"
+    assert gone.device_id == "AA:BB:CC:DD:EE:01"
+    assert after_events == [None, None]
+
+    # The same events reach MobileBridge handlers and decode notification bytes.
+    bridge = MobileBridge()
+    bridge_control = _PageBackedControl(
+        on_notification=bridge.handle_notification,
+        on_disconnected=bridge.handle_disconnected,
+    )
+    bridge.attach(bridge_control)
+    notifications: list = []
+    disconnects: list = []
+    bridge._notification_sink = lambda uuid, data: notifications.append((uuid, data))
+    bridge._disconnect_sink = lambda: disconnects.append(True)
+    asyncio.run(
+        bridge_control._trigger_event(
+            "notification",
+            {"characteristic": V5X_NOTIFY, "payload": "AQID"},
+        )
+    )
+    asyncio.run(
+        bridge_control._trigger_event(
+            "disconnected",
+            {"device_id": "AA:BB:CC:DD:EE:01"},
+        )
+    )
+    assert notifications == [(V5X_NOTIFY, b"\x01\x02\x03")]
+    assert disconnects == [True]
