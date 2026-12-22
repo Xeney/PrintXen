@@ -27,12 +27,21 @@ def _sample_photo(tmp_path: Path) -> Path:
 
 
 class FakePrinter:
-    def __init__(self):
-        self.printed: list[tuple[str, bytes, PrintSettings | None]] = []
+    def __init__(self, device):
+        self.device = device
+        self.jobs = []
+        self.sent_settings = []
         self.disconnected = False
 
-    async def print_file(self, path, *, settings=None, timeout=1.0):
-        self.printed.append((path, Path(path).read_bytes(), settings))
+    def printer_device(self):
+        return self.device
+
+    def print_capabilities(self):
+        return None
+
+    async def send_job(self, job, *, timeout=1.0):
+        self.jobs.append(job)
+        self.sent_settings.append(getattr(job, "settings", None))
 
     async def feed(self):
         pass
@@ -56,29 +65,40 @@ def test_events_can_be_unsubscribed_and_unknown_events_are_safe():
     service.shutdown()
 
 
-def test_print_file_uses_prepared_input_and_emits_events(tmp_path):
+def test_print_file_uses_prepared_input_and_emits_events(tmp_path, monkeypatch):
+    from timiniprint.printing.builder import PrintJobBuilder
+
     catalog = PrinterCatalog.load()
     service = PrinterService(catalog)
     events: list[tuple] = []
     for name in ("print_started", "print_finished", "print_failed"):
         service.on(name, lambda *args, _n=name: events.append((_n, *args)))
-    printer = FakePrinter()
+    device = catalog.device_from_model("gt01")
+    printer = FakePrinter(device)
     service._connected = printer
-    service._connected_device = catalog.device_from_model("gt01")
+    service._connected_device = device
     service._v5x = None
     photo = _sample_photo(tmp_path)
     settings = PrintSettings()
     adjustments = ImageAdjustments(brightness=25)
+    built_paths: list[str] = []
+    original_build = PrintJobBuilder.build_from_file
+
+    def spy_build(self, path):
+        built_paths.append(path)
+        return original_build(self, path)
+
+    monkeypatch.setattr(PrintJobBuilder, "build_from_file", spy_build)
 
     ok = asyncio.run(service.print_file(str(photo), settings, adjustments))
     assert ok is True
     assert [event[0] for event in events] == ["print_started", "print_finished"]
-    printed_path, printed_bytes, printed_settings = printer.printed[0]
-    assert printed_path != str(photo)
-    assert printed_bytes != photo.read_bytes()
-    assert printed_settings is settings
-    # Temporary adjusted image is removed after the job.
-    assert not Path(printed_path).exists()
+    # The job was built from a temporary adjusted image, not the original file.
+    assert built_paths and built_paths[0] != str(photo)
+    assert not Path(built_paths[0]).exists()
+    assert len(printer.jobs) == 1
+    assert printer.jobs[0].payload
+    assert printer.jobs[0].payload != photo.read_bytes()
     service.shutdown()
     assert printer.disconnected is True
 
@@ -100,7 +120,7 @@ def test_print_failure_is_decoded_for_the_ui(tmp_path):
     service.on("print_failed", lambda detail, issue: failures.append((detail, issue)))
 
     class FailingPrinter(FakePrinter):
-        async def print_file(self, path, *, settings=None, timeout=1.0):
+        async def send_job(self, job, *, timeout=1.0):
             from timiniprint.printing.errors import PrinterNotReadyError
             from timiniprint.protocol.status import PrinterStatusCode
 
@@ -108,8 +128,9 @@ def test_print_failure_is_decoded_for_the_ui(tmp_path):
                 "V5X start print was rejected (status=0x02)", PrinterStatusCode.NOT_READY
             )
 
-    service._connected = FailingPrinter()
-    service._connected_device = catalog.device_from_model("v5x")
+    device = catalog.device_from_model("gt01")
+    service._connected = FailingPrinter(device)
+    service._connected_device = device
     service._v5x = None
     photo = _sample_photo(tmp_path)
     ok = asyncio.run(service.print_file(str(photo), PrintSettings(), ImageAdjustments()))

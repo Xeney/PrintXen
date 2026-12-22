@@ -24,13 +24,45 @@ SUPPORTED_EXTENSIONS = IMAGE_EXTENSIONS | PDF_EXTENSIONS | TEXT_EXTENSIONS
 SUPPORTED_FILTER = "*.png *.jpg *.jpeg *.webp *.bmp *.gif *.pdf *.txt"
 
 
-def pdf_support_available() -> bool:
-    """True when PDF rendering (pypdfium2) can be imported on this platform."""
+def _pypdfium2_available() -> bool:
     try:
         import pypdfium2  # noqa: F401
     except Exception:
         return False
     return True
+
+
+def pdf_support_available() -> bool:
+    """True when PDF rendering is available on this platform.
+
+    Desktop builds use ``pypdfium2`` (bundled with ``timini-print``).  Android
+    builds ship without it and render pages through the native ``pdfx`` bridge
+    of the ``printxen-ble`` Flet extension instead.
+    """
+    if _pypdfium2_available():
+        return True
+    try:
+        from .mobile_ble import mobile_pdf_available
+    except Exception:
+        return False
+    return mobile_pdf_available()
+
+
+def get_pdf_renderer():
+    """Return the platform PDF renderer for ``timiniprint`` (or ``None``).
+
+    Windows/macOS/Linux keep the fast ``pypdfium2`` renderer; Android falls
+    back to the mobile bridge renderer when ``pypdfium2`` cannot be imported.
+    """
+    if _pypdfium2_available():
+        from timiniprint.rendering.converters.pdf import Pypdfium2PdfRenderer
+
+        return Pypdfium2PdfRenderer()
+    try:
+        from .mobile_ble import mobile_pdf_renderer
+    except Exception:
+        return None
+    return mobile_pdf_renderer()
 
 
 def file_kind(path: str | Path) -> str | None:
@@ -245,7 +277,7 @@ def _image_png(image: Image.Image) -> bytes:
 
 
 def render_preview(request: PreviewRequest) -> PreviewResult:
-    renderer = DocumentRenderer()
+    renderer = DocumentRenderer(pdf_renderer=get_pdf_renderer())
     with prepared_input(request.path, request.adjustments) as effective_path:
         document = RenderDocument(effective_path)
         kind = file_kind(request.path) or "image"

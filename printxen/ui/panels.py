@@ -498,6 +498,8 @@ def build_devices_panel(app) -> ft.Column:
     app.c["perm_allow"] = perm_allow
     app.c["perm_settings"] = perm_settings
     app.c["perm_text"] = ft.Text("", size=12, color=p.muted, expand=True)
+    app.c["perm_title"] = ft.Text(app._t("devices.permission.title"), size=13, weight=W600,
+                                  color=p.section_title, expand=True)
     perm_allow.control.expand = app.is_mobile
     perm_settings.control.expand = app.is_mobile
     perm_buttons = ft.Row(
@@ -510,8 +512,7 @@ def build_devices_panel(app) -> ft.Column:
             controls=[
                 ft.Row(
                     controls=[icon_badge(p, ft.Icons.SECURITY_ROUNDED, 36, 18),
-                              ft.Text(app._t("devices.permission.title"), size=13, weight=W600,
-                                      color=p.section_title, expand=True)],
+                              app.c["perm_title"]],
                     spacing=10,
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 ),

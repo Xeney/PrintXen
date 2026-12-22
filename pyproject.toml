@@ -51,7 +51,7 @@ copyright = "Copyright © 2026 Xeney"
 path = "."
 module = "main"
 # Keep the Python bundle lean: only the app package, entry point and assets.
-exclude = ["dist", "docs", "tests", "tools", "README.md", "THIRD_PARTY_NOTICES.md", "run_printxen.py"]
+exclude = ["dist", "docs", "tests", "tools", "packages", "README.md", "THIRD_PARTY_NOTICES.md", "run_printxen.py"]
 
 [tool.flet.android]
 # Bluetooth thermal printing needs the runtime Bluetooth permissions on

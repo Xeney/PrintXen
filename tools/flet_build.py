@@ -16,16 +16,22 @@ Two platform quirks are handled here:
   ``flet build apk`` cannot install it for Android.  For the APK build the
   staged project bundles the installed ``timiniprint`` package inside the app
   folder and replaces the requirement with its Android-compatible runtime
-  dependencies.  PDF files are reported as unavailable on such builds.
+  dependencies.  The native BLE/PDF bridge from ``packages/printxen_ble`` is
+  packed into a local wheel and added as a dependency only to the staged
+  Android ``pyproject.toml``; Windows builds never install or import it.
 """
 from __future__ import annotations
 
+import base64
+import hashlib
 import importlib.util
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
 
 import tomllib
@@ -39,10 +45,16 @@ STAGING_ITEMS = (
     "run_printxen.py",
     "printxen",
     "assets",
+    "packages",
     "README.md",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md",
 )
+
+# Local Flet/Flutter extension (Android BLE + PDF bridge) and its wheel folder
+# inside the Android staging directory.
+EXTENSION_DIR = "packages/printxen_ble"
+EXTENSION_WHEEL_DIR = ".wheels"
 
 # Runtime dependencies of timiniprint that work on Android (pure Python wheels).
 ANDROID_EXTRA_DEPENDENCIES = (
@@ -178,7 +190,92 @@ def _timiniprint_source() -> Path:
     return Path(spec.origin).resolve().parent
 
 
-def _rewrite_pyproject_for_android(pyproject: Path) -> None:
+def _extension_metadata(package_dir: Path) -> tuple[str, str]:
+    data = tomllib.loads((package_dir / "pyproject.toml").read_text(encoding="utf-8"))
+    project = data.get("project") or {}
+    name = str(project.get("name") or "printxen-ble")
+    version = str(project.get("version") or "0.0.0")
+    return name, version
+
+
+def _extension_files(package_dir: Path) -> list[tuple[str, bytes]]:
+    files: list[tuple[str, bytes]] = []
+    python_root = package_dir / "printxen_ble"
+    for path in sorted(python_root.rglob("*.py")):
+        if "__pycache__" in path.parts:
+            continue
+        arcname = f"printxen_ble/{path.relative_to(python_root).as_posix()}"
+        files.append((arcname, path.read_bytes()))
+    flutter_root = package_dir / "flutter"
+    if flutter_root.is_dir():
+        for path in sorted(flutter_root.rglob("*")):
+            if not path.is_file():
+                continue
+            relative = path.relative_to(flutter_root)
+            if any(part in {"__pycache__", ".dart_tool", "build", ".idea"} for part in relative.parts):
+                continue
+            if relative.name in {"pubspec.lock", ".packages", ".flutter-plugins", ".flutter-plugins-dependencies"}:
+                continue
+            files.append((f"flutter/{relative.as_posix()}", path.read_bytes()))
+    return files
+
+
+def _record_line(arcname: str, data: bytes) -> str:
+    digest = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode("ascii")
+    return f"{arcname},sha256={digest},{len(data)}"
+
+
+def _build_extension_wheel(package_dir: Path, wheel_dir: Path) -> Path:
+    """Pack ``packages/printxen_ble`` into a pure-Python wheel (no build backend).
+
+    The wheel contains both the Python ``printxen_ble`` control and the
+    top-level ``flutter/printxen_ble`` extension folder.  Flet's packaging step
+    installs the wheel into the app site-packages, moves ``flutter/*`` into
+    ``flutter-packages`` and registers each package there as a Flutter path
+    dependency.
+    """
+    name, version = _extension_metadata(package_dir)
+    dist_name = re.sub(r"[-_.]+", "_", name)
+    dist_info = f"{dist_name}-{version}.dist-info"
+    wheel_dir.mkdir(parents=True, exist_ok=True)
+    wheel_path = wheel_dir / f"{dist_name}-{version}-py3-none-any.whl"
+
+    metadata = (
+        f"Metadata-Version: 2.1\n"
+        f"Name: {name}\n"
+        f"Version: {version}\n"
+        "Summary: Native Bluetooth LE and PDF bridge for PrintXen on Android (Flet extension)\n"
+        "Requires-Python: >=3.10\n"
+        "Requires-Dist: flet>=1.1.4,<2\n"
+    ).encode()
+    wheel_meta = (
+        b"Wheel-Version: 1.0\n"
+        b"Generator: printxen-flet-build\n"
+        b"Root-Is-Purelib: true\n"
+        b"Tag: py3-none-any\n"
+    )
+    entries: list[tuple[str, bytes]] = list(_extension_files(package_dir))
+    entries.extend(
+        [
+            (f"{dist_info}/METADATA", metadata),
+            (f"{dist_info}/WHEEL", wheel_meta),
+            (f"{dist_info}/top_level.txt", b"printxen_ble\nflutter\n"),
+        ]
+    )
+    record_lines = [_record_line(arcname, data) for arcname, data in entries]
+    record_lines.append(f"{dist_info}/RECORD,,")
+    entries.append((f"{dist_info}/RECORD", ("\n".join(record_lines) + "\n").encode("utf-8")))
+
+    with zipfile.ZipFile(wheel_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for arcname, data in entries:
+            info = zipfile.ZipInfo(arcname, date_time=(2026, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o644 << 16
+            archive.writestr(info, data)
+    return wheel_path
+
+
+def _rewrite_pyproject_for_android(pyproject: Path, extension_wheel: Path | None = None) -> None:
     lines = pyproject.read_text(encoding="utf-8").splitlines()
     kept: list[str] = []
     removed = False
@@ -197,9 +294,19 @@ def _rewrite_pyproject_for_android(pyproject: Path) -> None:
         if not inserted and line.strip() == '"Pillow>=10",':
             indent = line[: len(line) - len(line.lstrip())]
             result.extend(f'{indent}"{dep}",' for dep in ANDROID_EXTRA_DEPENDENCIES)
+            if extension_wheel is not None:
+                wheel_uri = extension_wheel.resolve().as_uri()
+                result.append(f'{indent}"printxen-ble @ {wheel_uri}",')
             inserted = True
     if not inserted:
         raise SystemExit("pyproject.toml does not contain the Pillow dependency")
+    if extension_wheel is not None:
+        for index, line in enumerate(result):
+            stripped = line.strip()
+            if stripped.startswith("exclude = [") and stripped.endswith("]"):
+                if '".wheels"' not in stripped:
+                    result[index] = line.rstrip()[:-1].rstrip() + ', ".wheels"]'
+                break
 
     header = [
         "# Generated for the Android build by tools/flet_build.py.",
@@ -212,13 +319,18 @@ def _rewrite_pyproject_for_android(pyproject: Path) -> None:
 
 
 def prepare_android_staging() -> Path:
-    """Stage the project for ``flet build apk`` with a bundled ``timiniprint``."""
+    """Stage the project for ``flet build apk`` with bundled ``timiniprint`` and extensions."""
     staging = prepare_ascii_staging(force=True)
     assert staging is not None
     source = _timiniprint_source()
     target = staging / "timiniprint"
     shutil.copytree(source, target, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-    _rewrite_pyproject_for_android(staging / "pyproject.toml")
+    package_dir = staging / EXTENSION_DIR
+    if not package_dir.is_dir():
+        raise SystemExit(f"Flutter extension package not found: {package_dir}")
+    wheel = _build_extension_wheel(package_dir, staging / EXTENSION_WHEEL_DIR)
+    print(f"Built Flutter extension wheel: {wheel}", flush=True)
+    _rewrite_pyproject_for_android(staging / "pyproject.toml", extension_wheel=wheel)
     print(f"Bundled timiniprint {source} into the Android app package", flush=True)
     return staging
 

@@ -29,6 +29,7 @@ from typing import Any
 
 from timiniprint import reporting
 from timiniprint.devices import PrinterCatalog, PrinterDevice, ResolvedBluetoothTarget
+from timiniprint.printing.builder import PrintJobBuilder
 from timiniprint.printing.connected import ConnectedPrinter, connect_printer
 from timiniprint.printing.runtime.v5x import V5XRuntimeController
 from timiniprint.printing.settings import PrintSettings
@@ -42,7 +43,7 @@ from timiniprint.transport.bluetooth import (
     BluetoothScanResult,
 )
 
-from .preview import ImageAdjustments, prepared_input
+from .preview import ImageAdjustments, get_pdf_renderer, prepared_input
 from .status import PrinterIssueError, V5XStatus, decode_printer_error, issue_for_v5x_status
 
 # Pause after the BLE link is up so the V5X firmware settles before the first
@@ -572,7 +573,16 @@ class PrinterService:
         if controller is not None:
             await self._v5x_preflight(controller)
         with prepared_input(path, adjustments) as effective_path:
-            await printer.print_file(effective_path, settings=settings)
+            # Build the job explicitly so PDF pages can be rendered by the
+            # platform renderer: pypdfium2 on desktop, pdfx on Android.
+            job = PrintJobBuilder(
+                printer.printer_device(),
+                settings=settings,
+                pdf_renderer=get_pdf_renderer(),
+                runtime_capabilities=printer.print_capabilities(),
+                reporter=self.reporter,
+            ).build_from_file(effective_path)
+            await printer.send_job(job)
 
     async def _v5x_preflight(self, controller: V5XStatusController) -> None:
         """Query status right before a job and refuse to start on a fault."""

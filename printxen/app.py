@@ -110,6 +110,7 @@ class PrintXenApp:
         *,
         file_picker: ft.FilePicker | None = None,
         permission_handler=None,
+        ble_bridge=None,
     ) -> None:
         self.page = page
         self.config = config.normalized()
@@ -125,6 +126,8 @@ class PrintXenApp:
         self._file_picker: ft.FilePicker | None = file_picker
         self._permission_handler = permission_handler
         self._permission_state = "unknown"
+        self._ble_bridge = ble_bridge
+        self._ble_status: dict | None = None
 
         # ---- layout state ---------------------------------------------------
         self.is_mobile = False
@@ -212,6 +215,16 @@ class PrintXenApp:
 
         if page.platform == ft.PagePlatform.ANDROID:
             os.environ.setdefault("PRINTXEN_PLATFORM", "android")
+
+        if self._ble_bridge is not None:
+            self._ble_bridge.bind_loop(self._loop)
+            try:
+                from .services.mobile_ble import register_mobile_ble_backend, set_mobile_bridge
+
+                set_mobile_bridge(self._ble_bridge)
+                register_mobile_ble_backend(self._ble_bridge)
+            except Exception as exc:
+                self._debug(f"mobile BLE bridge registration failed: {exc}")
 
         self._subscribe_service()
         page.on_resized = self._on_resized
@@ -427,10 +440,25 @@ class PrintXenApp:
         self._update_devices_controls()
         self._refresh_view()
 
+    _ERROR_TRANSLATION_KEYS = (
+        ("bluetooth_disabled", "devices.bluetooth.off"),
+        ("location_disabled", "devices.location.off"),
+        ("bluetooth_unauthorized", "devices.permission.denied"),
+        ("permission_denied", "devices.permission.denied"),
+        ("bluetooth_unsupported", "devices.bluetooth.unavailable"),
+        ("not_connected", "devices.error.not_connected"),
+        ("characteristic_not_found", "devices.error.characteristic"),
+        ("connect_timeout", "devices.error.connect_timeout"),
+    )
+
     def _friendly_error(self, detail: str) -> str:
         """Map technical service errors to localized explanations."""
-        if "bridge is not available" in detail:
+        lowered = detail.lower()
+        if "bridge is not available" in lowered:
             return self._t("devices.scan.android_unavailable")
+        for code, key in self._ERROR_TRANSLATION_KEYS:
+            if code in lowered:
+                return self._t(key)
         return detail
 
     def _svc_scan_failed(self, detail: str) -> None:
@@ -2030,6 +2058,12 @@ class PrintXenApp:
                 self._show_toast(self._t("devices.permission.denied"), "error")
                 self._refresh_view()
                 return
+            await self._refresh_ble_status()
+            problem = self._android_problem_key()
+            if problem is not None:
+                self._show_toast(self._t(problem), "error")
+                self._refresh_view()
+                return
         self._scan_error = None
         await self.service.scan()
 
@@ -2298,24 +2332,69 @@ class PrintXenApp:
             )
 
     # ======================================================================
-    # Android permissions
+    # Android permissions and radio state
     # ======================================================================
+    def _android_problem_key(self) -> str | None:
+        if self.page.platform != ft.PagePlatform.ANDROID:
+            return None
+        if self._permission_state == "denied":
+            return "devices.permission.denied"
+        status = self._ble_status
+        if not status:
+            return None
+        state = str(status.get("adapter_state") or "").strip().lower()
+        if state == "unavailable" or status.get("supported") is False:
+            return "devices.bluetooth.unavailable"
+        if state == "unauthorized":
+            return "devices.permission.denied"
+        if state in ("off", "turningoff", "turningon"):
+            return "devices.bluetooth.off"
+        if status.get("location_enabled") is False:
+            return "devices.location.off"
+        return None
+
     def _update_permission_banner(self) -> None:
         c = self.c
         banner = c.get("perm_banner")
         if banner is None:
             return
-        denied = self.page.platform == ft.PagePlatform.ANDROID and self._permission_state == "denied"
-        banner.visible = denied
+        problem = self._android_problem_key()
+        banner.visible = problem is not None
+        title = c.get("perm_title")
+        if isinstance(title, ft.Text):
+            title_key = {
+                "devices.permission.denied": "devices.permission.title",
+                "devices.bluetooth.off": "devices.bluetooth.off.title",
+                "devices.bluetooth.unavailable": "devices.bluetooth.unavailable.title",
+                "devices.location.off": "devices.location.off.title",
+            }.get(problem or "", "devices.permission.title")
+            title.value = self._t(title_key)
         text = c.get("perm_text")
         if isinstance(text, ft.Text):
-            text.value = self._t("devices.permission.denied") if denied else self._t("devices.permission.text")
+            text.value = self._t(problem) if problem else self._t("devices.permission.text")
         allow = c.get("perm_allow")
         if allow is not None:
-            allow.set_visible(not denied)
+            denied = problem == "devices.permission.denied"
+            allow.set_visible(problem is not None and not denied)
+            if hasattr(allow, "set_text"):
+                allow.set_text(self._t("devices.permission.retry"))
         settings_btn = c.get("perm_settings")
         if settings_btn is not None:
-            settings_btn.set_visible(denied)
+            settings_btn.set_visible(problem == "devices.permission.denied")
+
+    async def _refresh_ble_status(self) -> dict | None:
+        bridge = self._ble_bridge
+        if self.page.platform != ft.PagePlatform.ANDROID or bridge is None or not bridge.available:
+            self._ble_status = None
+            self._update_permission_banner()
+            return None
+        try:
+            status = await bridge.acall("status", timeout=5.0)
+        except Exception:
+            status = None
+        self._ble_status = status if isinstance(status, dict) else None
+        self._update_permission_banner()
+        return self._ble_status
 
     async def _ensure_android_permissions(self, *, interactive: bool = True) -> bool:
         if self.page.platform != ft.PagePlatform.ANDROID:
@@ -2323,6 +2402,7 @@ class PrintXenApp:
         handler = self._permission_handler
         if handler is None or Permission is None:
             self._permission_state = "denied"
+            self._ble_status = None
             self._update_permission_banner()
             return False
         ok = True
@@ -2336,12 +2416,24 @@ class PrintXenApp:
             except Exception:
                 ok = False
         self._permission_state = "granted" if ok else "denied"
-        self._update_permission_banner()
+        if ok:
+            await self._refresh_ble_status()
+        else:
+            self._ble_status = None
+            self._update_permission_banner()
         self._refresh_view()
         return ok
 
     def _on_permission_allow(self) -> None:
-        self._run_task(self._ensure_android_permissions())
+        self._run_task(self._retry_android_state())
+
+    async def _retry_android_state(self) -> None:
+        allowed = await self._ensure_android_permissions()
+        if allowed:
+            problem = self._android_problem_key()
+            if problem is not None:
+                self._show_toast(self._t(problem), "error")
+        self._refresh_view()
 
     def _on_permission_settings(self) -> None:
         handler = self._permission_handler
@@ -2370,21 +2462,46 @@ def main(page: ft.Page) -> None:
     except Exception as exc:  # pragma: no cover - catastrophic installation issue
         page.add(ft.Text(f"PrintXen: cannot load printer catalog: {exc}"))
         return
-    # Services (FilePicker, PermissionHandler) register themselves with the
-    # current page when constructed, so they must be created in this context.
+    # Services (FilePicker, PermissionHandler, PrintXenBle) register themselves
+    # with the current page when constructed, so they must be created here.
     file_picker: ft.FilePicker | None = None
     try:
         file_picker = ft.FilePicker()
     except Exception:
         file_picker = None
     permission_handler = None
-    if page.platform == ft.PagePlatform.ANDROID and PermissionHandler is not None:
+    ble_bridge = None
+    if page.platform == ft.PagePlatform.ANDROID:
+        if PermissionHandler is not None:
+            try:
+                permission_handler = PermissionHandler()
+            except Exception:
+                permission_handler = None
         try:
-            permission_handler = PermissionHandler()
+            from printxen_ble import PrintXenBle
+
+            from .services.mobile_ble import MobileBridge
         except Exception:
-            permission_handler = None
+            PrintXenBle = None
+            MobileBridge = None
+        if PrintXenBle is not None and MobileBridge is not None:
+            try:
+                bridge = MobileBridge()
+                control = PrintXenBle(
+                    on_notification=bridge.handle_notification,
+                    on_disconnected=bridge.handle_disconnected,
+                )
+                bridge.attach(control)
+                ble_bridge = bridge
+            except Exception:
+                ble_bridge = None
     app = PrintXenApp(
-        page, config, catalog, file_picker=file_picker, permission_handler=permission_handler
+        page,
+        config,
+        catalog,
+        file_picker=file_picker,
+        permission_handler=permission_handler,
+        ble_bridge=ble_bridge,
     )
     page.run_task(app.start)
 
