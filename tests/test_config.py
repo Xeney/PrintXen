@@ -68,6 +68,24 @@ def test_save_load_roundtrip(tmp_path):
     assert loaded.paper_preset_key == "plain_384r"
 
 
+def test_runtime_config_dir_override(tmp_path, monkeypatch):
+    from printxen import config as config_module
+
+    monkeypatch.delenv("PRINTXEN_CONFIG_DIR", raising=False)
+    try:
+        config_module.set_config_dir(tmp_path)
+        assert config_module.default_config_path() == tmp_path / "settings.json"
+        save_config(AppConfig(language="en", theme="light"))
+        loaded = load_config()
+        assert loaded.language == "en" and loaded.theme == "light"
+    finally:
+        config_module.set_config_dir(None)
+    monkeypatch.setenv("PRINTXEN_CONFIG_DIR", str(tmp_path / "env"))
+    config_module.set_config_dir(tmp_path / "ignored")
+    assert config_module.default_config_path() == tmp_path / "env" / "settings.json"
+    config_module.set_config_dir(None)
+
+
 def test_invalid_config_falls_back(tmp_path):
     path = tmp_path / "settings.json"
     path.write_text("{not json", encoding="utf-8")

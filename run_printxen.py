@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Run PrintXen from a source checkout or frozen executable."""
-from printxen.app import main
+"""Run PrintXen from a source checkout."""
+from printxen.app import run
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    run()

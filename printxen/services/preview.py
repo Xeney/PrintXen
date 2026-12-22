@@ -24,6 +24,15 @@ SUPPORTED_EXTENSIONS = IMAGE_EXTENSIONS | PDF_EXTENSIONS | TEXT_EXTENSIONS
 SUPPORTED_FILTER = "*.png *.jpg *.jpeg *.webp *.bmp *.gif *.pdf *.txt"
 
 
+def pdf_support_available() -> bool:
+    """True when PDF rendering (pypdfium2) can be imported on this platform."""
+    try:
+        import pypdfium2  # noqa: F401
+    except Exception:
+        return False
+    return True
+
+
 def file_kind(path: str | Path) -> str | None:
     suffix = Path(path).suffix.lower()
     if suffix in IMAGE_EXTENSIONS:

@@ -16,6 +16,16 @@ CONFIG_FILENAME = "settings.json"
 DEFAULT_MODEL_KEY = "gt01"
 THEME_VALUES = ("dark", "light")
 
+# Directory chosen at runtime by the host UI (on Android the app's private
+# files directory is only known once the Flet page has started).
+_runtime_config_dir: Path | None = None
+
+
+def set_config_dir(path: str | Path | None) -> None:
+    """Point settings persistence at a writable directory (mobile/portable use)."""
+    global _runtime_config_dir
+    _runtime_config_dir = Path(path) if path else None
+
 
 def normalize_theme(value: object) -> str:
     text = str(value or "").strip().lower()
@@ -96,6 +106,8 @@ def default_config_path() -> Path:
     override = os.environ.get("PRINTXEN_CONFIG_DIR")
     if override:
         return Path(override) / CONFIG_FILENAME
+    if _runtime_config_dir is not None:
+        return _runtime_config_dir / CONFIG_FILENAME
     return user_config_path(APP_DIR_NAME, appauthor=False) / CONFIG_FILENAME
 
 

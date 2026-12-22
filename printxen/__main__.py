@@ -1,4 +1,4 @@
-from .app import main
+from .app import run
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    run()

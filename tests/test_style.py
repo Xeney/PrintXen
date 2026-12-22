@@ -8,11 +8,19 @@ def test_theme_palettes_have_matching_keys():
     assert style.normalize_theme("unknown") == "dark"
 
 
-def test_stylesheet_uses_theme_tokens():
-    dark_css = style.build_stylesheet("dark")
-    light_css = style.build_stylesheet("light")
-    assert dark_css != light_css
-    assert style.DARK.bg in dark_css
-    assert style.LIGHT.bg in light_css
-    assert style.LIGHT.arrow_image in light_css
-    assert style.DARK.arrow_image in dark_css
+def test_theme_tokens_are_used_for_flet_theme():
+    dark = style.flet_theme("dark")
+    light = style.flet_theme("light")
+    assert dark.color_scheme.primary == style.DARK.accent
+    assert light.color_scheme.primary == style.LIGHT.accent
+    assert dark.scaffold_bgcolor == style.DARK.bg
+    assert light.scaffold_bgcolor == style.LIGHT.bg
+    assert style.theme_mode("light").name == "LIGHT"
+    assert style.theme_mode("dark").name == "DARK"
+    assert style.theme_mode("weird").name == "DARK"
+
+
+def test_brand_accent_colors_present():
+    # Neon accents requested for the icon / design language.
+    assert style.DARK.accent == "#16D46C"
+    assert style.DARK.accent_2 == "#7CF2A9"

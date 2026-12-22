@@ -1,1 +1,1 @@
-"""Qt widgets and pages for PrintXen."""
+"""Flet interface for PrintXen."""
