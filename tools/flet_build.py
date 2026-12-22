@@ -104,6 +104,10 @@ def build_env() -> dict[str, str]:
     put first on PATH, and PUB_CACHE / GRADLE_USER_HOME point to ASCII folders.
     """
     env = os.environ.copy()
+    # The Flet CLI prints Unicode symbols (e.g. "√"); make sure its output
+    # stream is UTF-8 on Windows consoles that default to a legacy code page.
+    env["PYTHONIOENCODING"] = "utf-8"
+    env["PYTHONUTF8"] = "1"
     if os.name != "nt" or str(Path.home()).isascii():
         return env
     tools = tools_root()
