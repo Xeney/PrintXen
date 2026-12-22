@@ -3,9 +3,9 @@
 The interface adapts to the window width:
 
 * Desktop (``width >= 800``): a fixed live-preview column on the left and a
-  tabbed panel on the right («Печать», «Коррекция», «Принтер», «О программе»).
+  tabbed panel on the right («Печать», «Принтер», «О программе»).
 * Mobile / narrow (``width < 800``): a compact screen with a bottom
-  ``NavigationBar``; photo adjustments slide up in a ``BottomSheet``.
+  ``NavigationBar`` with the same three tabs.
 
 All printer I/O runs through :class:`printxen.services.printer.PrinterService`
 on a background asyncio loop; events are marshalled back to Flet's loop with
@@ -93,7 +93,6 @@ def dropzone_supported() -> bool:
 
 _TAB_CONTENT_KEYS = (
     ("header.print.title", "header.print.subtitle"),
-    ("header.adjust.title", "header.adjust.subtitle"),
     ("header.devices.title", "header.devices.subtitle"),
     ("header.about.title", "header.about.subtitle"),
 )
@@ -137,8 +136,6 @@ class PrintXenApp:
         self._mobile_tab = 0
         self._mobile_bodies: dict[int, ft.Control] = {}
         self._mobile_body_host: ft.Container | None = None
-        self._adjust_sheet: ft.BottomSheet | None = None
-        self._adjust_sheet_open = False
         self._drag_active = False
         self._dropzone = None
         self._dropzone_enabled = dropzone_supported()
@@ -655,18 +652,10 @@ class PrintXenApp:
         tabs = self.c.get("tabs")
         if isinstance(tabs, Segmented):
             tabs.set_label(0, self._t("tab.print"))
-            tabs.set_label(1, self._t("tab.adjust"))
-            tabs.set_label(2, self._t("tab.printer"))
-            tabs.set_label(3, self._t("tab.about"))
+            tabs.set_label(1, self._t("tab.printer"))
+            tabs.set_label(2, self._t("tab.about"))
 
     def _build_ui(self) -> None:
-        if self._adjust_sheet_open:
-            try:
-                self.page.pop_dialog()
-            except Exception:
-                pass
-            self._adjust_sheet_open = False
-            self._adjust_sheet = None
         self._debug(f"build ui mobile={self.is_mobile} viewport={self._viewport} tab={self._desktop_tab}/{self._mobile_tab}")
         self.c = {}
         self._preview_panel = None
@@ -709,7 +698,7 @@ class PrintXenApp:
 
         tabs = Segmented(
             p,
-            [self._t("tab.print"), self._t("tab.adjust"), self._t("tab.printer"), self._t("tab.about")],
+            [self._t("tab.print"), self._t("tab.printer"), self._t("tab.about")],
             on_change=self._on_desktop_tab, current=self._desktop_tab, expand=True, font_size=11, padding_h=8,
         )
         self.c["tabs"] = tabs
@@ -805,12 +794,9 @@ class PrintXenApp:
 
     def _desktop_tab_body(self, index: int) -> ft.Control:
         if index == 1:
-            content: ft.Control = panels.build_adjust_panel(self)
-            self._sync_adjust_controls()
-        elif index == 2:
-            content = panels.build_devices_panel(self)
+            content: ft.Control = panels.build_devices_panel(self)
             self._sync_devices_controls()
-        elif index == 3:
+        elif index == 2:
             content = panels.build_about_panel(self)
         else:
             content = panels.build_print_settings_panel(self)
@@ -825,7 +811,7 @@ class PrintXenApp:
         )
 
     def _on_desktop_tab(self, index: int) -> None:
-        if not (0 <= index <= 3):
+        if not (0 <= index <= 2):
             return
         self._desktop_tab = index
         tabs = self.c.get("tabs")
@@ -850,7 +836,7 @@ class PrintXenApp:
     # ---- mobile ------------------------------------------------------------
     def _build_mobile(self) -> ft.Control:
         p = self.palette
-        if self._mobile_tab not in (0, 2, 3):
+        if self._mobile_tab not in (0, 1, 2):
             self._mobile_tab = 0
 
         panel = PreviewPanel(
@@ -885,7 +871,7 @@ class PrintXenApp:
             scroll=ft.ScrollMode.AUTO,
             expand=True,
         )
-        self._mobile_bodies = {0: print_body, 2: printer_body, 3: about_body}
+        self._mobile_bodies = {0: print_body, 1: printer_body, 2: about_body}
         self._mobile_body_host = ft.Container(content=self._mobile_bodies[self._mobile_tab], expand=True)
         self._sync_print_settings_controls()
         self._update_printer_card()
@@ -934,9 +920,6 @@ class PrintXenApp:
                     icon=ft.Icons.PRINT_OUTLINED, selected_icon=ft.Icons.PRINT, label=self._t("tab.print")
                 ),
                 ft.NavigationBarDestination(
-                    icon=ft.Icons.TUNE, selected_icon=ft.Icons.TUNE, label=self._t("tab.adjust")
-                ),
-                ft.NavigationBarDestination(
                     icon=ft.Icons.BLUETOOTH, selected_icon=ft.Icons.BLUETOOTH, label=self._t("tab.printer")
                 ),
                 ft.NavigationBarDestination(
@@ -966,12 +949,6 @@ class PrintXenApp:
             index = int(event.control.selected_index)
         except Exception:
             index = 0
-        if index == 1:
-            if isinstance(nav, ft.NavigationBar):
-                nav.selected_index = self._mobile_tab
-            self._open_adjust_sheet()
-            self._refresh_view()
-            return
         if index not in self._mobile_bodies:
             index = 0
         self._mobile_tab = index
@@ -985,68 +962,21 @@ class PrintXenApp:
             nav.selected_index = index
         self._refresh_view()
 
-    def _open_adjust_sheet(self) -> None:
-        if self._adjust_sheet_open or self._closed:
-            return
-        p = self.palette
-        content = panels.build_adjust_panel(self, in_sheet=True)
-        self._sync_adjust_controls()
-        height = max(340.0, min(620.0, (self._viewport[1] or 760.0) * 0.74))
-        sheet = ft.BottomSheet(
-            content=ft.Container(
-                content=ft.Column(controls=[content], scroll=ft.ScrollMode.AUTO, expand=True),
-                height=height,
-                padding=ft.Padding.only(left=16, right=16, top=6, bottom=10),
-            ),
-            bgcolor=p.sheet_bg,
-            show_drag_handle=True,
-            draggable=True,
-            dismissible=True,
-            use_safe_area=True,
-            on_dismiss=self._on_adjust_sheet_dismissed,
-        )
-        self._adjust_sheet = sheet
-        self._adjust_sheet_open = True
-        try:
-            self.page.show_dialog(sheet)
-        except Exception:
-            self._adjust_sheet_open = False
-            self._adjust_sheet = None
-
-    def _close_adjust_sheet(self) -> None:
-        if not self._adjust_sheet_open:
-            return
-        try:
-            self.page.pop_dialog()
-        except Exception:
-            pass
-        self._on_adjust_sheet_dismissed(None)
-
-    def _on_adjust_sheet_dismissed(self, _event=None) -> None:
-        if not self._adjust_sheet_open and self._adjust_sheet is None:
-            return
-        self._adjust_sheet_open = False
-        self._adjust_sheet = None
-        for key in ("adjust_box", "adjust_note", "adjust_reset_btn", "brightness", "contrast", "gamma",
-                    "black_point", "white_point", "sharpness", "invert", "autocontrast"):
-            self.c.pop(key, None)
-        self._refresh_view()
-
     def _open_printer_tab(self) -> None:
         if self.is_mobile:
             nav = self.c.get("mobile_nav")
-            self._mobile_tab = 2
+            self._mobile_tab = 1
             host = self._mobile_body_host
             if host is not None:
-                host.content = self._mobile_bodies.get(2)
+                host.content = self._mobile_bodies.get(1)
             action_host = self.c.get("mobile_action_host")
             if isinstance(action_host, ft.Container):
                 action_host.visible = False
             if isinstance(nav, ft.NavigationBar):
-                nav.selected_index = 2
+                nav.selected_index = 1
             self._refresh_view()
             return
-        self._on_desktop_tab(2)
+        self._on_desktop_tab(1)
 
     # ======================================================================
     # Global sync after (re)build
@@ -1054,7 +984,6 @@ class PrintXenApp:
     def _sync_all(self) -> None:
         self._sync_preview_panel()
         self._sync_print_settings_controls()
-        self._sync_adjust_controls()
         self._sync_devices_controls()
         self._update_printer_card()
         self._update_pill_and_connected_text()
@@ -1387,14 +1316,6 @@ class PrintXenApp:
     # ======================================================================
     # Formatting helpers
     # ======================================================================
-    @staticmethod
-    def _fmt_signed(value: int) -> str:
-        return f"+{value}" if value > 0 else str(value)
-
-    @staticmethod
-    def _fmt_unsigned(value: int) -> str:
-        return str(value)
-
     def _fmt_density(self, value: int) -> str:
         return self._t("settings.density.value", value=value)
 
@@ -1531,68 +1452,6 @@ class PrintXenApp:
         self._print_error_message = None
         self._refresh_device_context(render=True)
         self._update_print_state()
-        self._refresh_view()
-
-    # ======================================================================
-    # Adjustment handlers
-    # ======================================================================
-    def _sync_adjust_controls(self) -> None:
-        c = self.c
-        cfg = self.config
-        for key, attr in (("brightness", "brightness"), ("contrast", "contrast"), ("gamma", "gamma"),
-                          ("black_point", "black_point"), ("white_point", "white_point"),
-                          ("sharpness", "sharpness")):
-            row = c.get(key)
-            if row is not None:
-                row.set_value(getattr(cfg, attr))
-        for key, attr in (("invert", "invert"), ("autocontrast", "autocontrast")):
-            toggle = c.get(key)
-            if toggle is not None:
-                toggle.set_value(getattr(cfg, attr))
-        is_image = self.current_path is not None and self._current_kind == "image"
-        box = c.get("adjust_box")
-        if box is not None:
-            box.visible = is_image
-        note = c.get("adjust_note")
-        if note is not None:
-            note.visible = not is_image
-        reset_btn = c.get("adjust_reset_btn")
-        if reset_btn is not None:
-            reset_btn.set_enabled(is_image)
-
-    def _on_adjust_changed(self, _value=None) -> None:
-        c = self.c
-        cfg = self.config
-        for key, attr in (("brightness", "brightness"), ("contrast", "contrast"), ("gamma", "gamma"),
-                          ("black_point", "black_point"), ("white_point", "white_point"),
-                          ("sharpness", "sharpness")):
-            row = c.get(key)
-            if row is not None:
-                setattr(cfg, attr, row.value())
-        for key, attr in (("invert", "invert"), ("autocontrast", "autocontrast")):
-            toggle = c.get(key)
-            if toggle is not None:
-                setattr(cfg, attr, toggle.value())
-        self._save_soon()
-        self._print_error_message = None
-        if self.current_path:
-            self._schedule_preview()
-
-    def _reset_adjustments(self) -> None:
-        cfg = self.config
-        cfg.brightness = 0
-        cfg.contrast = 0
-        cfg.gamma = 0
-        cfg.black_point = 0
-        cfg.white_point = 0
-        cfg.sharpness = 0
-        cfg.invert = False
-        cfg.autocontrast = False
-        self._sync_adjust_controls()
-        self._save_soon()
-        self._print_error_message = None
-        if self.current_path:
-            self._schedule_preview()
         self._refresh_view()
 
     # ======================================================================
@@ -1782,7 +1641,6 @@ class PrintXenApp:
         text_box = c.get("text_box")
         if text_box is not None:
             text_box.visible = has_file and kind == "text"
-        self._sync_adjust_controls()
         self._update_page_controls()
 
     # ======================================================================
